@@ -142,7 +142,7 @@ const salvarEm = (lista, x, v, base = {}) => { if (x) Object.assign(x, v); else 
 const tirar = (lista, id) => { D[lista] = D[lista].filter(x => x.id !== id); };
 
 // ---------- Estado da tela ----------
-const ui = { data: hoje(), talhao: '', tipo: 'pano', precos: {}, movs: 15 };
+const ui = { data: hoje(), talhao: '', tipo: 'pano', precos: {}, movs: 15, periodo: 30 };
 const chavePreco = () => [ui.data, ui.talhao, ui.tipo, D.safraAtiva].join('|');
 const precoAtual = () => {
   const lancado = D.panha.some(p => p.safra === D.safraAtiva && p.data === ui.data && p.talhao === ui.talhao && p.tipo === ui.tipo && !p.especial);
@@ -184,9 +184,50 @@ addEventListener('message', e => {
 function faixaCotacao(sacas = 0) {
   const c = cotada(); if (!c) return '';
   const v = c.varia === null ? '' : Math.abs(c.varia) < 0.05 ? `igual a ${data(c.desde)}` : `${c.varia > 0 ? '▲ subiu' : '▼ caiu'} ${num(Math.abs(c.varia), 1)}% desde ${data(c.desde)}`;
-  return `<section class="cotacao" aria-label="Cotação do café"><div><p>Saca do ${CAFES[cafe()]}</p><p class="preco-saca num">${real(c.valor)}</p></div>
+  return `<section class="cotacao" aria-label="Cotação do café"><a class="abre-preco" href="#preco"><span>Saca do ${CAFES[cafe()]}</span><b class="preco-saca num">${real(c.valor)}</b><small>Ver gráfico e aviso</small></a>
     <p class="de-onde">${v ? `<b class="${c.varia > 0.05 ? 'entra' : c.varia < -0.05 ? 'deve' : ''}">${v}</b>` : ''}<span>${c.data < somaDias(hoje(), -6) ? 'Preço antigo, de' : 'Preço de'} ${data(c.data)}</span><a href="https://www.cepea.org.br/br/indicador/cafe.aspx" target="_blank" rel="noopener">Fonte: Cepea/Esalq</a></p>
     ${sacas > 0 ? `<p class="vale-hoje">${sacas === 1 ? 'A saca guardada vale' : `As ${sc(sacas)} guardadas valem`} perto de <b class="num">${real(Math.round(sacas * c.valor))}</b>, antes dos descontos.</p>` : ''}</section>`;
+}
+
+// ---------- Tela: Preço da saca ----------
+const PERIODOS = [[30, '30 dias'], [90, '3 meses'], [365, '1 ano']];
+const noPeriodo = () => precosDe(cotacao, cafe()).filter(x => x.data >= somaDias(hoje(), -ui.periodo));
+function grafico(l, alvo) {
+  const L = 340, A = 190, esq = 50, dir = 14, cima = 12, baixo = 24, v = l.map(x => x.valor), min = Math.min(...v), max = Math.max(...v);
+  // O preço desejado só entra se estiver perto; longe demais, achataria a linha.
+  const comAlvo = alvo && alvo.valor <= max * 1.15 && alvo.valor >= min * 0.85, e = escala(comAlvo ? Math.min(min, alvo.valor) : min, comAlvo ? Math.max(max, alvo.valor) : max);
+  const t0 = Date.parse(l[0].data), t1 = Date.parse(l.at(-1).data), x = d => esq + (Date.parse(d) - t0) / (t1 - t0) * (L - esq - dir), y = n => cima + (e.ate - n) / (e.ate - e.de) * (A - cima - baixo), p = l.map(d => [x(d.data).toFixed(1), y(d.valor).toFixed(1)]);
+  return `<svg class="grafico" id="grafico" viewBox="0 0 ${L} ${A}" tabindex="0" role="img" aria-label="Preço da saca de ${data(l[0].data)} a ${data(l.at(-1).data)}: menor ${real(min)}, maior ${real(max)}. Use as setas para ver cada dia.">
+    ${e.linhas.map(n => `<line class="grade-g" x1="${esq}" x2="${L - dir}" y1="${y(n)}" y2="${y(n)}"/><text x="${esq - 6}" y="${y(n) + 4}" text-anchor="end">${num(n / 100, 0)}</text>`).join('')}
+    ${comAlvo ? `<line class="alvo-g" x1="${esq}" x2="${L - dir}" y1="${y(alvo.valor)}" y2="${y(alvo.valor)}"/><text class="alvo-t" x="${esq + 4}" y="${y(alvo.valor) < 26 ? y(alvo.valor) + 14 : y(alvo.valor) - 5}">Seu preço</text>` : ''}
+    <text x="${esq}" y="${A - 6}">${data(l[0].data)}</text><text x="${L - dir}" y="${A - 6}" text-anchor="end">${data(l.at(-1).data)}</text>
+    <polyline class="linha-g" points="${p.map(q => q.join()).join(' ')}"/><line class="mira" y1="${cima}" y2="${A - baixo}" x1="${p.at(-1)[0]}" x2="${p.at(-1)[0]}"/><circle class="ponto-g" r="5" cx="${p.at(-1)[0]}" cy="${p.at(-1)[1]}"/></svg>`;
+}
+let noGrafico = -1;
+function mirar(i) {
+  const l = noPeriodo(), g = $('#grafico'), d = l[Math.max(0, Math.min(l.length - 1, i))]; if (!g || !d) return;
+  noGrafico = l.indexOf(d);
+  const [x, y] = g.querySelector('polyline').getAttribute('points').split(' ')[noGrafico].split(','), m = g.querySelector('.mira'), c = g.querySelector('circle');
+  m.setAttribute('x1', x); m.setAttribute('x2', x); c.setAttribute('cx', x); c.setAttribute('cy', y);
+  $('#lido').innerHTML = `<b class="num">${real(d.valor)}</b> em ${data(d.data)}`;
+}
+function mirarToque(e) {
+  const g = e.target.closest?.('#grafico'); if (!g) return;
+  const r = g.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 340, xs = g.querySelector('polyline').getAttribute('points').split(' ').map(q => Math.abs(parseFloat(q) - x));
+  mirar(xs.indexOf(Math.min(...xs)));
+}
+$('#tela').addEventListener('pointermove', mirarToque); $('#tela').addEventListener('pointerdown', mirarToque);
+$('#tela').addEventListener('keydown', e => { const p = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (p && e.target.id === 'grafico') { e.preventDefault(); mirar((noGrafico < 0 ? noPeriodo().length - 1 : noGrafico) + p); } });
+function telaPreco() {
+  const c = cotada(), a = alvoSaca(D, cotacao, cafe()), l = noPeriodo(), todos = precosDe(cotacao, cafe()), v = l.map(x => x.valor); noGrafico = -1;
+  $('#topo').innerHTML = topo('Preço da saca', c ? `<p class="valor-topo num">${real(c.valor)}</p><p class="topo-frase">${maiuscula(CAFES[cafe()])}, preço de ${data(c.data)}</p>` : '', '#inicio');
+  if (!c) return `${recados()}${vazio(navigator.onLine ? 'Buscando o preço no Cepea. Ele aparece aqui em instantes.' : 'Sem internet. O preço aparece quando o sinal voltar.')}`;
+  return `${recados()}${parte('Aviso de preço', bot('alvo', a ? 'Mudar' : 'Criar aviso'))}
+    <div class="vazio"><p>${!a ? 'Escreva por quanto você quer vender. Quando a saca chegar nesse preço, o app avisa no Início.' : a.chegou ? `<b class="entra">Chegou no seu preço de ${real(a.valor)}.</b>` : `Seu preço é <b class="num">${real(a.valor)}</b>. Faltam <b class="num">${real(a.falta)}</b>.`}</p></div>
+    ${parte('Como o preço andou')}<div class="caixa-g"><div class="par" role="group" aria-label="Período">${PERIODOS.map(([n, r]) => `<button type="button" data-acao="periodo" data-id="${n}" aria-pressed="${ui.periodo === n}">${r}</button>`).join('')}</div>
+    ${l.length > 1 ? `<p id="lido"><b class="num">${real(l.at(-1).valor)}</b> em ${data(l.at(-1).data)}</p>${grafico(l, a)}<p class="extremos">Menor <b class="num">${real(Math.min(...v))}</b>, maior <b class="num">${real(Math.max(...v))}</b></p>` : `<p class="sem-g">O gráfico aparece com pelo menos dois preços no período. ${todos.length > 1 ? 'Escolha um período maior.' : 'O app guarda um preço novo a cada dia útil em que for aberto com internet.'}</p>`}</div>
+    ${parte('Últimos preços')}<ul class="linhas precos">${todos.slice(-10).reverse().map((x, i, r) => { const dif = r[i + 1] || todos.at(-11), d = dif && i < todos.length - 1 ? x.valor - dif.valor : null; return `<li><span>${data(x.data)}</span><span class="num"><strong>${real(x.valor)}</strong>${d === null ? '' : `<small class="${d > 0 ? 'entra' : d < 0 ? 'deve' : ''}">${d > 0 ? '▲ ' : d < 0 ? '▼ ' : ''}${d ? real(Math.abs(d)) : 'igual'}</small>`}</span></li>`; }).join('')}</ul>
+    <p class="nota">Indicador <a href="https://www.cepea.org.br/br/indicador/cafe.aspx" target="_blank" rel="noopener">Cepea/Esalq</a>, publicado em dia útil. É uma referência: o preço da cooperativa pode ser outro.</p>`;
 }
 
 // ---------- Previsão de chuva ----------
@@ -278,13 +319,14 @@ function recados() {
 // ---------- Tela: Início ----------
 function telaInicio() {
   const panha = daSafra(D, 'panha'), dia = panha.map(p => p.data).filter(d => d <= hoje()).sort().at(-1), doDia = panha.filter(p => p.data === dia), tot = totalPanha(doDia);
-  const c = resumoContas(D), s = resumoSacas(D), pend = pendencias(D), breve = somaDias(hoje(), 7), agora = dia === hoje();
+  const c = resumoContas(D), s = resumoSacas(D), pend = pendencias(D), alvo = alvoSaca(D, cotacao, cafe()), breve = somaDias(hoje(), 7), agora = dia === hoje();
   const m = tot.medidas || !dia ? [tot.medidas, tot.medidas === 1 ? D.config.medida : plural(D.config.medida)] : [tot.diarias, tot.diarias === 1 ? 'diária' : 'diárias'];
   $('#topo').innerHTML = `<div class="faixa"><h1>${h(D.config.fazenda || 'Caderno da Panha')}<small>${h(nomeSafra())}</small></h1><a class="redondo" href="#ajustes" aria-label="Ajustes">${icone(IC.ajustes)}</a></div>
     <p class="topo-frase" style="margin-top:14px">${!dia ? 'A panha ainda não começou' : agora ? 'Panha de hoje' : `Última panha, ${data(dia)}`}</p>
     <p class="grande num">${num(m[0])}<small>${h(m[1])}</small></p>${m[0] && tot.medidas ? `<div class="riscos no-topo">${riscos(tot.medidas)}</div>` : ''}
     <a class="botao anotar" href="#panha" data-acao="hoje">Anotar a panha de hoje</a>`;
   const avisos = [
+    ...(alvo?.chegou ? [{ href: '#preco', t: 'A saca chegou no seu preço', s: `Você queria ${real(alvo.valor)}`, v: real(cotada().valor), k: 'entra' }] : []),
     ...D.pessoas.filter(p => acertoAtrasado(D, p.id)).map(p => ({ href: '#gente/' + p.id, t: `Pagamento atrasado de ${p.nome}`, s: 'Serviço do mês passado', v: real(Math.max(0, contaDaPessoa(D, p.id).saldo)) })),
     ...pend.pagar.filter(x => x.vence && x.vence <= breve).map(x => ({ href: '#contas', t: x.desc, s: `${x.vence < hoje() ? 'Venceu' : 'Vence'} em ${data(x.vence)}`, v: real(x.valor) })),
     ...daSafra(D, 'secagens').filter(x => !x.fim).map(x => ({ x, e: estadoSecagem(x) })).filter(({ e }) => e.seco || e.medir).map(({ x, e }) => ({ href: '#sacas', t: e.seco ? `${x.nome} já secou` : `Medir a umidade de ${x.nome}`, s: e.seco ? 'Pode recolher e descansar na tulha' : `${e.dias} dias secando`, v: e.ult ? num(e.ult.umidade, 1) + '%' : '', k: e.seco ? 'entra' : '' })),
@@ -384,7 +426,7 @@ function telaAjustes() {
 }
 
 // ---------- Desenhar ----------
-const TELAS = { inicio: telaInicio, panha: telaPanha, gente: telaGente, sacas: telaSacas, adubo: telaAdubo, contas: telaContas, clima: telaClima, ajustes: telaAjustes };
+const TELAS = { inicio: telaInicio, panha: telaPanha, gente: telaGente, sacas: telaSacas, adubo: telaAdubo, contas: telaContas, clima: telaClima, preco: telaPreco, ajustes: telaAjustes };
 const ABAS = [['inicio', 'Início'], ['panha', 'Panha'], ['gente', 'Pessoal'], ['sacas', 'Sacas'], ['adubo', 'Produtos'], ['contas', 'Contas'], ['clima', 'Clima']];
 let telaAntes = '';
 function desenhar() {
@@ -437,6 +479,13 @@ const ACOES = {
   dia(id) { const d = somaDias(ui.data, +id); if (d <= hoje()) { ui.data = d; desenhar(); } },
   'ir-dia'(d) { ui.data = d; location.hash = '#panha'; },
   tipo(t) { ui.tipo = t; desenhar(); },
+  periodo(n) { ui.periodo = +n; desenhar(); },
+  alvo() {
+    const a = alvoSaca(D, cotacao, cafe()), c = cotada();
+    abrirForm({ titulo: 'Aviso de preço', texto: `Vale para o ${CAFES[cafe()]}. O aviso aparece no Início quando você abrir o app.`, campos: [{ n: 'valor', rot: 'Quero vender a saca por', tipo: 'dinheiro', val: a?.valor, obrig: true }],
+      resumo: v => !v.valor || !c ? '' : v.valor <= c.valor ? linhaRes('A saca já está em', real(c.valor)) : linhaRes('Falta subir', `${real(v.valor - c.valor)} (${num((v.valor / c.valor - 1) * 100, 1)}%)`),
+      aoSalvar: v => mudar(() => { D.config.alvo = { cafe: cafe(), valor: v.valor }; }, `Aviso em ${real(v.valor)}`), apagar: a ? () => mudar(() => { delete D.config.alvo; }, 'Aviso apagado') : null });
+  },
   soma(id, e) {
     const qtd = +e.dataset.qtd, preco = precoAtual();
     if (!preco) return ACOES.preco();

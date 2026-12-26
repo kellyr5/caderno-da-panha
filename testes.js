@@ -161,3 +161,13 @@ test('dois celulares: somam a mesma pessoa, sem um apagar o outro', () => {
   A.pessoas[0].nome = 'João A'; B.pessoas[0].nome = 'João B'; envia(B, bB); recebe(A, bA); ok.equal(A.pessoas[0].nome, 'João A'); envia(A, bA); recebe(B, bB); ok.equal(B.pessoas[0].nome, 'João A');
   B.panha = []; envia(B, bB); recebe(A, bA); ok.equal(A.panha.length, 0); ok.equal(R.aplicarLinhas(A, [{ lista: 'x', id: '1', dados: {} }, { lista: 'panha', id: '2', dados: { id: '3' } }], bA), false);
 });
+test('preço da saca: aviso só quando chega, e só no café escolhido', () => {
+  const D = R.dadosVazios(), cot = { arabica: [{ data: '2026-12-22', valor: 170000 }, { data: '2026-12-23', valor: 173700 }], conilon: [{ data: '2026-12-23', valor: 83000 }] };
+  ok.equal(R.alvoSaca(D, cot, 'arabica'), null); D.config.alvo = { cafe: 'arabica', valor: 180000 };
+  ok.deepEqual(R.alvoSaca(D, cot, 'arabica'), { valor: 180000, chegou: false, falta: 6300 }); ok.equal(R.alvoSaca(D, cot, 'conilon'), null);
+  D.config.alvo.valor = 173700; ok.equal(R.alvoSaca(D, cot, 'arabica').chegou, true); ok.equal(R.alvoSaca(D, null, 'arabica').chegou, false);
+});
+test('gráfico: escala redonda cobre os preços, mesmo quando são iguais', () => {
+  for (const [a, b] of [[170000, 173700], [173700, 173700], [83000, 240000], [99999, 100001]]) { const e = R.escala(a, b); ok.ok(e.de <= a && e.ate >= b && e.ate > e.de && e.linhas.length >= 2 && e.linhas.length <= 6, JSON.stringify(e)); ok.equal(e.linhas.at(-1), e.ate); }
+  ok.equal(R.precosDe({ arabica: [null, { data: 'x', valor: 1 }, { data: '2026-12-23', valor: 5 }] }, 'arabica').length, 1);
+});

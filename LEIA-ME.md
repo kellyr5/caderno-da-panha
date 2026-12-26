@@ -17,6 +17,8 @@ Aplicativo para controlar a panha de café no celular. Funciona sem internet e g
 
 Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq oferece para outros sites (`cotacao.html`, isolado dos dados do caderno). Repete no máximo a cada 2 horas. O Cepea só publica em dia útil. Arábica ou conilon se escolhe em Ajustes. Sem internet, o app mostra o último preço que recebeu. O valor é uma referência, não o preço da cooperativa.
 
+Toque no preço para ver o gráfico e criar o aviso. O app guarda um preço por dia útil em que foi aberto com internet; dias sem abrir ficam de fora. O aviso aparece no Início ao abrir o app, não como notificação do celular. O histórico de preços fica só no aparelho e não vai na cópia de segurança.
+
 ## Previsão de chuva
 
 Escolha a cidade na aba Clima. Só a cidade vai para o [Open-Meteo](https://open-meteo.com/), serviço grátis para uso não comercial. O app busca de novo a cada 3 horas.

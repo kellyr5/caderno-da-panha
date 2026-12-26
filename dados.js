@@ -226,11 +226,23 @@ function lerQuadro(linhas, dia = hoje()) {
   }
   return r;
 }
-const juntarCotacao = (lista, novo) => [...(Array.isArray(lista) ? lista : []).filter(x => x?.data < novo.data), novo].slice(-60);
+const juntarCotacao = (lista, novo) => [...(Array.isArray(lista) ? lista : []).filter(x => x?.data < novo.data), novo].slice(-600);   // mais de dois anos de dias úteis
+const precosDe = (cot, cafe) => Array.isArray(cot?.[cafe]) ? cot[cafe].filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x?.data) && Number.isFinite(x.valor) && x.valor > 0) : [];
 function cotacaoAtual(cot, cafe) {
-  const lista = Array.isArray(cot?.[cafe]) ? cot[cafe].filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x?.data) && Number.isFinite(x.valor) && x.valor > 0) : [];
+  const lista = precosDe(cot, cafe);
   const ult = lista.at(-1), antes = lista.at(-2);
   return ult ? { ...ult, varia: antes ? (ult.valor / antes.valor - 1) * 100 : null, desde: antes?.data } : null;
+}
+// Preço que a pessoa quer: quanto falta e se já chegou. Só vale para o café em que ela pensou.
+function alvoSaca(D, cot, cafe) {
+  const a = D.config.alvo, c = cotacaoAtual(cot, cafe);
+  return a?.cafe === cafe && a.valor > 0 ? { valor: a.valor, chegou: !!c && c.valor >= a.valor, falta: c ? Math.max(0, a.valor - c.valor) : 0 } : null;
+}
+// Linhas do gráfico em números redondos (centavos), sempre com folga em cima e embaixo.
+function escala(min, max) {
+  const vao = Math.max(max - min, max * 0.02) / 3, dez = 10 ** Math.floor(Math.log10(vao)), passo = [1, 2, 5, 10].map(n => n * dez).find(n => n >= vao);
+  const de = Math.floor(min / passo) * passo, ate = Math.max(de + passo, Math.ceil(max / passo) * passo);
+  return { de, ate, linhas: Array.from({ length: Math.round((ate - de) / passo) + 1 }, (_, i) => de + i * passo) };
 }
 
 // ---------- Contas ----------
@@ -369,4 +381,4 @@ function dadosExemplo(data = hoje()) {
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };
+if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, precosDe, cotacaoAtual, alvoSaca, escala, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };
