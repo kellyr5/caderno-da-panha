@@ -13,7 +13,7 @@ Aplicativo para controlar a panha de café no celular. Funciona sem internet e g
 
 ## Cotação da saca
 
-O GitHub busca o indicador do Cepea/Esalq duas vezes por dia (19h37 e 7h37) e guarda em `cotacao.json`. O Cepea só publica em dia útil. Arábica ou conilon se escolhe em Ajustes. Sem internet, o app mostra o último preço que recebeu. O valor é uma referência, não o preço da cooperativa.
+Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq oferece para outros sites (`cotacao.html`, isolado dos dados do caderno). Repete no máximo a cada 2 horas. O Cepea só publica em dia útil. Arábica ou conilon se escolhe em Ajustes. Sem internet, o app mostra o último preço que recebeu. O valor é uma referência, não o preço da cooperativa.
 
 ## Regras usadas nas contas
 

@@ -175,10 +175,23 @@ function resumoTalhao(D, talhao, safra = D.safraAtiva) {
 }
 
 // ---------- Cotação ----------
+// Linhas do quadro do Cepea, como "23/12/2026 Café Arábica sc de 60kg R$ 1.737,00". O que não servir é ignorado.
+function lerQuadro(linhas, dia = hoje()) {
+  const r = {};
+  for (const l of Array.isArray(linhas) ? linhas.slice(0, 10) : []) {
+    const m = String(l).slice(0, 500).match(/(\d{2})\/(\d{2})\/(\d{4})\s+Caf[ée]\s+(Ar[áa]bica|Robusta)[\s\S]*?R\$\s*([\d.]+,\d{2})/i);
+    if (!m) continue;
+    const quando = `${m[3]}-${m[2]}-${m[1]}`, valor = lerDinheiro(m[5]);
+    // Número absurdo é erro de leitura, não mercado.
+    if (quando <= dia && valor >= 10000 && valor <= 1000000) r[/^r/i.test(m[4]) ? 'conilon' : 'arabica'] = { data: quando, valor };
+  }
+  return r;
+}
+const juntarCotacao = (lista, novo) => [...(Array.isArray(lista) ? lista : []).filter(x => x?.data < novo.data), novo].slice(-60);
 function cotacaoAtual(cot, cafe) {
   const lista = Array.isArray(cot?.[cafe]) ? cot[cafe].filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x?.data) && Number.isFinite(x.valor) && x.valor > 0) : [];
   const ult = lista.at(-1), antes = lista.at(-2);
-  return ult ? { ...ult, varia: antes ? (ult.valor / antes.valor - 1) * 100 : null } : null;
+  return ult ? { ...ult, varia: antes ? (ult.valor / antes.valor - 1) * 100 : null, desde: antes?.data } : null;
 }
 
 // ---------- Contas ----------
@@ -244,4 +257,4 @@ function dadosExemplo(data = hoje()) {
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, cotacaoAtual, movimentos, pendencias, resumoContas };
+if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas };

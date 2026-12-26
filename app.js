@@ -148,16 +148,33 @@ const vazio = t => `<div class="vazio"><p>${h(t)}</p></div>`;
 const linha = (acao, id, titulo, sub, valor, classe = '') => `<button type="button" class="abre lado" data-acao="${acao}" data-id="${h(id)}"><span><strong>${h(titulo)}</strong>${sub ? `<small>${h(sub)}</small>` : ''}</span><span class="num ${classe}">${h(valor)}</span></button>`;
 
 // ---------- Cotação da saca ----------
-let cotacao = null;
+let cotacao = null; try { cotacao = JSON.parse(localStorage.getItem('panha-cotacao')); } catch { /* começa sem preço */ }
 const CAFES = { arabica: 'arábica', conilon: 'conilon' };
 const cafe = () => CAFES[D.config.cafe] ? D.config.cafe : 'arabica';
 const cotada = () => cotacaoAtual(cotacao, cafe());
-async function buscarCotacao() {
-  try { const r = await fetch('cotacao.json', { cache: 'no-cache' }); if (!r.ok) return; cotacao = await r.json(); desenhar(); } catch { /* sem sinal: fica como está */ }
+// O quadro do Cepea abre num iframe isolado, manda o texto para cá e é fechado. O último preço fica guardado para quando faltar sinal.
+let quadro = null;
+function buscarCotacao() {
+  if (quadro || !navigator.onLine || Date.now() - (cotacao?.vista || 0) < 2 * 3600e3) return;
+  quadro = document.createElement('iframe');
+  quadro.sandbox = 'allow-scripts'; quadro.src = 'cotacao.html'; quadro.hidden = true; quadro.title = 'Cotação do Cepea';
+  document.body.append(quadro);
+  setTimeout(fecharQuadro, 30000);
 }
+function fecharQuadro() { quadro?.remove(); quadro = null; }
+addEventListener('message', e => {
+  if (!quadro || e.source !== quadro.contentWindow) return;
+  const novo = lerQuadro(e.data?.quadroCepea); fecharQuadro();
+  if (!Object.keys(novo).length) return;
+  const c = { ...cotacao, vista: Date.now() };
+  for (const k in novo) c[k] = juntarCotacao(c[k], novo[k]);
+  cotacao = c;
+  try { localStorage.setItem('panha-cotacao', JSON.stringify(c)); } catch { /* sem espaço: vale só até fechar */ }
+  desenhar();
+});
 function faixaCotacao(sacas = 0) {
   const c = cotada(); if (!c) return '';
-  const v = c.varia === null ? '' : Math.abs(c.varia) < 0.05 ? 'igual ao dia anterior' : `${c.varia > 0 ? '▲ subiu' : '▼ caiu'} ${num(Math.abs(c.varia), 1)}%`;
+  const v = c.varia === null ? '' : Math.abs(c.varia) < 0.05 ? `igual a ${data(c.desde)}` : `${c.varia > 0 ? '▲ subiu' : '▼ caiu'} ${num(Math.abs(c.varia), 1)}% desde ${data(c.desde)}`;
   return `<section class="cotacao" aria-label="Cotação do café"><div><p>Saca do ${CAFES[cafe()]}</p><p class="preco-saca num">${real(c.valor)}</p></div>
     <p class="de-onde">${v ? `<b class="${c.varia > 0.05 ? 'entra' : c.varia < -0.05 ? 'deve' : ''}">${v}</b>` : ''}<span>${c.data < somaDias(hoje(), -6) ? 'Preço antigo, de' : 'Preço de'} ${data(c.data)}</span><a href="https://www.cepea.org.br/br/indicador/cafe.aspx" target="_blank" rel="noopener">Fonte: Cepea/Esalq</a></p>
     ${sacas > 0 ? `<p class="vale-hoje">${sacas === 1 ? 'A saca guardada vale' : `As ${sc(sacas)} guardadas valem`} perto de <b class="num">${real(Math.round(sacas * c.valor))}</b>, antes dos descontos.</p>` : ''}</section>`;
@@ -524,7 +541,8 @@ async function restaurar(arq) {
 }
 
 desenhar(); buscarCotacao();
+addEventListener('online', buscarCotacao);
 // Quem deixa o app aberto também recebe o preço novo.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#folha').open) buscarCotacao(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) buscarCotacao(); });
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

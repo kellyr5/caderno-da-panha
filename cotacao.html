@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<!-- Abre só dentro de um iframe isolado (sandbox): o script do Cepea roda aqui e não alcança os dados do caderno. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://www.cepea.org.br; style-src 'unsafe-inline'">
+<title>Cotação do café, Cepea/Esalq</title>
+<body>
+<script src="https://www.cepea.org.br/br/widgetproduto.js.php?id_indicador%5B%5D=23&amp;id_indicador%5B%5D=24"></script>
+<script>parent.postMessage({ quadroCepea: [...document.querySelectorAll('tbody tr')].map(l => l.textContent) }, '*');</script>
+</body>
+</html>
