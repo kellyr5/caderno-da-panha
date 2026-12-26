@@ -1,20 +1,40 @@
 # Caderno da Panha
 
-Aplicativo para controlar a panha de café no celular. Funciona sem internet e guarda tudo no próprio aparelho.
+Aplicativo para controlar a panha de café no celular. Funciona sem internet e guarda tudo no próprio aparelho. Com a nuvem ligada, a família anota junto em vários celulares.
 
 ## O que cada aba faz
 
-- **Início:** preço da saca, última panha, avisos (pagamento atrasado, conta vencendo, carência de remédio) e atalhos.
+- **Início:** preço da saca, previsão de chuva, última panha, avisos (pagamento atrasado, conta vencendo, carência de remédio) e atalhos.
 - **Panha:** escolha o dia, o talhão e se o café é do pano ou do chão. Toque em +1 ou +½ a cada medida. O −1 tira uma medida a mais. Toque no nome para corrigir o número direto. Diaristas têm os botões Meio e Dia.
 - **Pessoal:** cadastro, vales, acerto e recibo em PDF. No acerto, quem paga escreve o valor; se pagar menos, o resto fica para o próximo.
-- **Sacas:** litros colhidos, estimativa, lotes beneficiados, vendas e produção por talhão.
+- **Sacas:** litros colhidos, estimativa, café secando com a umidade medida, lotes beneficiados, vendas e produção por talhão.
 - **Produtos:** adubo, remédio de folha e remédio de chão. Compras com quantidade, preço e frete, cotações, comparação de preços, estoque e uso por talhão.
-- **Contas:** entradas, saídas, a pagar, a receber e custo por saca.
+- **Contas:** entradas, saídas, a pagar, a receber, custo por saca e comparação entre safras.
 - **Ajustes** (botão no alto): safra, talhões, medida, preços, cópia de segurança e planilhas.
 
 ## Cotação da saca
 
 Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq oferece para outros sites (`cotacao.html`, isolado dos dados do caderno). Repete no máximo a cada 2 horas. O Cepea só publica em dia útil. Arábica ou conilon se escolhe em Ajustes. Sem internet, o app mostra o último preço que recebeu. O valor é uma referência, não o preço da cooperativa.
+
+## Previsão de chuva
+
+Escolha a cidade em Ajustes. Só a cidade vai para o [Open-Meteo](https://open-meteo.com/), serviço grátis para uso não comercial. O app busca de novo a cada 3 horas.
+
+## Ligar a nuvem da família
+
+Faça uma vez só. Quem tem conta vê e muda tudo, inclusive os valores pagos.
+
+1. Em [supabase.com](https://supabase.com/), crie um projeto novo só para a lavoura. Não use o de outro aplicativo.
+2. Em Authentication, na parte de provedores de login, desligue "Allow new users to sign up".
+3. Em Authentication > Users > Add user, crie uma conta para cada pessoa, com "Auto Confirm User" marcado.
+4. No SQL Editor, cole e rode `nuvem/1-base.sql`. No fim aparece a lista de quem tem acesso; confira.
+5. Copie a URL do projeto e a chave **publishable** para o `config.js`. Nunca use a "secret" nem a "service_role".
+6. Aumente o número em `CACHE`, no `sw.js`, e publique.
+7. No celular com o caderno mais completo, entre primeiro em Ajustes > Caderno da família. Depois entre nos outros.
+
+Mais uma pessoa: crie a conta e rode o SQL de novo. Tirar alguém: apague a conta em Authentication > Users. Esqueceu a senha: troque por lá também.
+
+Se duas pessoas mudarem a mesma anotação ao mesmo tempo, vale a última que chegar na nuvem. Os toques de +1 não se perdem, porque cada celular soma no seu.
 
 ## Regras usadas nas contas
 
@@ -32,7 +52,7 @@ O app não calcula INSS, FGTS, férias, 13º nem horas extras. Confirme esses po
 
 ## Para quem for mexer no código
 
-Sem instalação e sem dependências. As contas ficam em `dados.js` o PDF em `recibo.js` e as telas em `app.js`.
+Sem instalação e sem dependências. As contas ficam em `dados.js`, o PDF em `recibo.js`, a nuvem em `nuvem.js` e as telas em `app.js`.
 
     node --test testes.js
     python -m http.server 8347

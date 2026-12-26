@@ -8,7 +8,7 @@ function carregar() {
   let txt = null;
   try { txt = localStorage.getItem(CHAVE); } catch { return dadosVazios(); }
   if (!txt) return dadosVazios();
-  try { const d = JSON.parse(txt); if (backupValido(d)) return d; } catch { /* cai no aviso abaixo */ }
+  try { const d = preparar(JSON.parse(txt)); if (backupValido(d)) return d; } catch { /* cai no aviso abaixo */ }
   // Nunca jogar fora o que não deu para ler: fica guardado à parte.
   try { localStorage.setItem(`${CHAVE}-ilegivel-${Date.now()}`, txt); } catch { /* sem espaço */ }
   setTimeout(() => avisar('Não consegui ler o caderno salvo. Restaure uma cópia em Ajustes.'), 300);
@@ -16,7 +16,7 @@ function carregar() {
 }
 let D = carregar();
 function gravar() {
-  try { localStorage.setItem(CHAVE, JSON.stringify(D)); return true; }
+  try { localStorage.setItem(CHAVE, JSON.stringify(D)); espelhar(); return true; }
   catch { avisar('Não foi possível salvar: o aparelho está sem espaço. Faça uma cópia em Ajustes.'); return false; }
 }
 // Toda mudança passa por aqui, então toda mudança pode ser desfeita.
@@ -24,9 +24,12 @@ function mudar(fazer, recado) {
   const antes = JSON.stringify(D);
   fazer();
   const salvo = gravar(); desenhar();
-  if (salvo && recado) avisar(recado, () => { D = JSON.parse(antes); gravar(); desenhar(); });
+  const depois = JSON.stringify(D);
+  if (salvo && recado) avisar(recado, () => { desfazerMudanca(D, JSON.parse(antes), JSON.parse(depois)); gravar(); desenhar(); sincronizar(); });
+  sincronizar();
 }
-addEventListener('storage', e => { if (e.key === CHAVE && e.newValue) { D = carregar(); desenhar(); } });
+const APARELHO = guardado('panha-aparelho') || novoId(); guardar('panha-aparelho', APARELHO);
+addEventListener('storage', e => { if (e.key === 'panha-sinc' && NUVEM) sinc = guardado('panha-sinc'); if (e.key === CHAVE && e.newValue) { D = carregar(); desenhar(); } });
 
 let somePor;
 function avisar(txt, desfazer) {
@@ -84,7 +87,7 @@ const campoHtml = c => {
   const v = c.val ?? '', dica = c.dica ? `<small id="d-${c.n}">${h(c.dica)}</small>` : '', liga = c.dica ? `aria-describedby="d-${c.n}"` : '';
   const texto = c.tipo === 'dinheiro' ? (v ? semMoeda(v) : '') : c.tipo === 'numero' ? (v === '' || v === 0 && !c.zero ? '' : String(v).replace('.', ',')) : v;
   const e = c.tipo === 'select' ? `<select name="${c.n}" ${liga}>${c.op.map(([k, r]) => `<option value="${h(k)}" ${k === String(v) ? 'selected' : ''}>${h(r)}</option>`).join('')}</select>`
-    : `<input name="${c.n}" value="${h(texto)}" ${liga} autocomplete="off" ${c.lista ? `list="l-${c.n}"` : ''} ${c.tipo === 'data' ? 'type="date"' : c.tipo === 'fone' ? 'type="tel"' : `type="text" ${['dinheiro', 'numero'].includes(c.tipo) ? 'inputmode="decimal"' : 'maxlength="120"'}`}>${c.lista ? `<datalist id="l-${c.n}">${c.lista.map(o => `<option value="${h(o)}">`).join('')}</datalist>` : ''}`;
+    : `<input name="${c.n}" value="${h(texto)}" ${liga} autocomplete="${{ email: 'username', senha: 'current-password' }[c.tipo] || 'off'}" ${c.lista ? `list="l-${c.n}"` : ''} ${c.tipo === 'data' ? 'type="date"' : c.tipo === 'fone' ? 'type="tel"' : c.tipo === 'email' ? 'type="email" autocapitalize="none" spellcheck="false"' : c.tipo === 'senha' ? 'type="password"' : `type="text" ${['dinheiro', 'numero'].includes(c.tipo) ? 'inputmode="decimal"' : 'maxlength="120"'}`}>${c.lista ? `<datalist id="l-${c.n}">${c.lista.map(o => `<option value="${h(o)}">`).join('')}</datalist>` : ''}`;
   return `<label class="campo ${c.meio ? '' : 'toda'}">${h(c.rot)}${c.tipo === 'dinheiro' ? ' (R$)' : ''}${e}${dica}</label>`;
 };
 function lerCampos(campos, form) {
@@ -184,6 +187,30 @@ function faixaCotacao(sacas = 0) {
     ${sacas > 0 ? `<p class="vale-hoje">${sacas === 1 ? 'A saca guardada vale' : `As ${sc(sacas)} guardadas valem`} perto de <b class="num">${real(Math.round(sacas * c.valor))}</b>, antes dos descontos.</p>` : ''}</section>`;
 }
 
+// ---------- Previsão de chuva ----------
+let clima = guardado('panha-clima'), buscandoClima = false;
+const climaDaqui = () => { const l = D.config.local; return l && clima?.lat === l.lat && clima?.lon === l.lon ? clima.dias.filter(d => d.data >= hoje()) : []; };
+async function buscarClima() {
+  const l = D.config.local;
+  if (!l || !navigator.onLine || buscandoClima || climaDaqui().length && Date.now() - clima.vista < 3 * 3600e3) return;
+  buscandoClima = true;
+  try {
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${l.lat}&longitude=${l.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=America%2FSao_Paulo&forecast_days=7`);
+    const dias = r.ok ? lerClima(await r.json()) : [];
+    if (dias.length) { clima = { lat: l.lat, lon: l.lon, vista: Date.now(), dias }; guardar('panha-clima', clima); desenhar(); }
+  } catch { /* sem sinal: fica a última */ } finally { buscandoClima = false; }
+}
+const TEMPO = c => c <= 1 ? ['Sol', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5'] : c <= 48 ? ['Nublado', 'M7 18a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8z'] : c >= 95 ? ['Trovoada', 'M7 14a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8M13 11l-3 5h4l-3 5'] : ['Chuva', 'M7 14a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8zM8 17l-1 3M13 17l-1 3M18 17l-1 3'];
+function faixaClima() {
+  if (!D.config.local) return D.pessoas.length ? `<div class="vazio clima-vazio"><p>Veja a previsão de chuva da lavoura aqui.</p>${bot('cidade', 'Escolher cidade')}</div>` : '';
+  const dias = climaDaqui().slice(0, 5); if (!dias.length) return '';
+  const nome = d => d.data === hoje() ? 'Hoje' : d.data === somaDias(hoje(), 1) ? 'Amanhã' : maiuscula(comoData(d.data).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''));
+  const chove = dias.find(vaiChover), logo = chove && chove.data <= somaDias(hoje(), 1), secando = daSafra(D, 'secagens').some(s => !s.fim);
+  const dica = !chove ? `Sem chuva forte prevista até ${data(dias.at(-1).data)}.` : `Chuva provável ${chove.data === hoje() ? 'hoje' : chove.data === somaDias(hoje(), 1) ? 'amanhã' : 'em ' + data(chove.data)}, perto de ${num(chove.mm, 0)} mm.${logo ? ' Evite passar remédio de folha.' : ''}${secando ? ' Prepare para cobrir o café do terreiro.' : ''}`;
+  return `<section class="clima" aria-label="Previsão do tempo"><div class="clima-cab"><button type="button" data-acao="cidade">${h(D.config.local.nome)}</button><a href="https://open-meteo.com/" target="_blank" rel="noopener">Fonte: Open-Meteo</a></div>
+    <ul>${dias.map(d => `<li class="${vaiChover(d) ? 'chove' : ''}"><span>${nome(d)}</span>${icone(TEMPO(d.codigo)[1], `role="img" aria-label="${TEMPO(d.codigo)[0]}"`).replace('aria-hidden="true" ', '')}<b class="num">${num(d.chance, 0)}%</b><small class="num">${num(d.mm, 0)} mm</small><small class="num">${num(d.max, 0)}°</small></li>`).join('')}</ul><p>${h(dica)}</p></section>`;
+}
+
 // ---------- Tela: Panha do dia ----------
 function telaPanha() {
   // Cada dia abre no talhão onde a panha estava.
@@ -225,6 +252,8 @@ function linhaPanhador(p, meus) {
 const avisoCarencia = l => l.length ? `<div class="recado"><span>${l.map(c => h(`${c.produto} passado em ${data(c.desde)} no talhão ${talhao(c.talhao)?.nome || ''}. Pela carência, colher só a partir de ${data(c.ate)}.`)).join('<br>')}</span></div>` : '';
 function recados() {
   if (D.exemplo) return `<div class="recado"><span>Estes são dados de exemplo.</span>${bot('zerar', 'Começar o meu')}</div>`;
+  if (sinc && !sessao) return `<div class="recado"><span>Entre de novo para o caderno da família voltar a juntar.</span>${bot('entrar', 'Entrar')}</div>`;
+  if (ligado() && Date.now() - sinc.vista < 7 * 864e5) return '';
   const passou = D.ultimaCopia ? D.ultimaCopia < somaDias(hoje(), -7) : D.panha.some(p => p.data < somaDias(hoje(), -7));
   return passou ? `<div class="recado"><span>O caderno só existe neste aparelho. Guarde uma cópia.</span>${bot('copia', 'Fazer cópia')}</div>` : '';
 }
@@ -241,10 +270,11 @@ function telaInicio() {
   const avisos = [
     ...D.pessoas.filter(p => acertoAtrasado(D, p.id)).map(p => ({ href: '#gente/' + p.id, t: `Pagamento atrasado de ${p.nome}`, s: 'Serviço do mês passado', v: real(Math.max(0, contaDaPessoa(D, p.id).saldo)) })),
     ...pend.pagar.filter(x => x.vence && x.vence <= breve).map(x => ({ href: '#contas', t: x.desc, s: `${x.vence < hoje() ? 'Venceu' : 'Vence'} em ${data(x.vence)}`, v: real(x.valor) })),
+    ...daSafra(D, 'secagens').filter(x => !x.fim).map(x => ({ x, e: estadoSecagem(x) })).filter(({ e }) => e.seco || e.medir).map(({ x, e }) => ({ href: '#sacas', t: e.seco ? `${x.nome} já secou` : `Medir a umidade de ${x.nome}`, s: e.seco ? 'Pode recolher e descansar na tulha' : `${e.dias} dias secando`, v: e.ult ? num(e.ult.umidade, 1) + '%' : '', k: e.seco ? 'entra' : '' })),
     ...carencias(D).map(x => ({ href: '#adubo', t: `Não colher em ${talhao(x.talhao)?.nome || 'um talhão'}`, s: `Carência de ${x.produto}`, v: `até ${data(x.ate)}` }))];
-  return `${recados()}${faixaCotacao(s.guardadas)}
+  return `${recados()}${faixaCotacao(s.guardadas)}${faixaClima()}
     ${D.pessoas.length ? '' : `<div class="vazio"><p>Comece cadastrando quem vai panhar. O preço do ${h(D.config.medida)} você coloca na primeira anotação.</p><div class="botoes">${bot('pessoa', 'Cadastrar panhador', '', 'cheio')}${D.compras.length || D.despesas.length ? '' : bot('exemplo', 'Ver com dados de exemplo', '', '')}</div></div>`}
-    ${avisos.length ? parte('Precisa de atenção') + `<ul class="linhas">${avisos.map(a => `<li><a class="abre lado" href="${h(a.href)}"><span><strong>${h(a.t)}</strong><small>${h(a.s)}</small></span><span class="num deve">${h(a.v)}</span></a></li>`).join('')}</ul>` : ''}
+    ${avisos.length ? parte('Precisa de atenção') + `<ul class="linhas">${avisos.map(a => `<li><a class="abre lado" href="${h(a.href)}"><span><strong>${h(a.t)}</strong><small>${h(a.s)}</small></span><span class="num ${a.k ?? 'deve'}">${h(a.v)}</span></a></li>`).join('')}</ul>` : ''}
     ${parte('Anotar')}<div class="atalhos">${[['compra', 'Compra de adubo', IC.adubo], ['remedio', 'Compra de remédio', IC.remedio], ['escolher-acerto', 'Acerto com panhador', IC.gente], ['escolher-vale', 'Vale', IC.vale], ['despesa', 'Despesa', IC.contas], ['venda', 'Venda de café', IC.sacas]].map(([a, t, i]) => `<button type="button" data-acao="${a}">${icone(i)}<span>${t}</span></button>`).join('')}</div>
     ${parte('A safra até agora')}<ul class="linhas">${[['#sacas', 'Café colhido', `${num(s.litros, 0)} litros`, `${sc(s.estimadas)} estimadas`], ['#sacas', 'Sacas guardadas', `${num(s.vendidas, 1)} já vendidas`, num(s.guardadas, 1)], ['#gente', 'A acertar com o pessoal', '', real(soma(pend.pagar.filter(x => x.ref[0] === 'pessoa'), x => x.valor))], ['#adubo', 'Adubo e remédios', 'comprados na safra', real(soma(daSafra(D, 'compras').filter(x => !x.cotacao), totalCompra))], ['#contas', c.resultado < 0 ? 'Falta para a safra se pagar' : 'Sobra da safra', 'contando o que falta pagar e receber', real(Math.abs(c.resultado)), c.resultado < 0 ? 'deve' : 'entra']].map(([u, t, sub, v, k = '']) => `<li><a class="abre lado" href="${u}"><span><strong>${h(t)}</strong>${sub ? `<small>${h(sub)}</small>` : ''}</span><span class="num ${k}">${h(v)}</span></a></li>`).join('')}</ul>`;
 }
@@ -278,9 +308,11 @@ function telaSacas() {
   const r = resumoSacas(D), lotes = [...daSafra(D, 'lotes')].sort((a, b) => b.data.localeCompare(a.data)), vendas = [...daSafra(D, 'vendas')].sort((a, b) => b.data.localeCompare(a.data));
   $('#topo').innerHTML = topo('Sacas', `<p class="grande num" style="margin-top:12px">${num(r.guardadas, 1)}<small>${r.guardadas === 1 ? 'saca guardada' : 'sacas guardadas'}</small></p>
     <p class="topo-frase">${r.rendimento ? `Cada saca de 60 kg está saindo com ${num(r.rendimento)} litros da roça` : `Estimativa de ${num(D.config.litrosSaca)} litros da roça por saca de 60 kg`}</p>`);
+  const secando = daSafra(D, 'secagens').filter(x => !x.fim);
   const tal = D.talhoes.map(t => ({ t, r: resumoTalhao(D, t.id) })).filter(x => x.r.litros || x.r.panha || x.r.adubo);
   return `${recados()}${faixaCotacao(r.guardadas)}<ol class="caminho" style="margin:0;padding-left:0;list-style:none"><li><b class="num">${num(r.litros, 0)}</b><span>litros colhidos</span></li><li><b class="num">${num(r.estimadas, 1)}</b><span>sacas estimadas</span></li><li><b class="num">${num(r.prontas, 1)}</b><span>sacas prontas</span></li><li><b class="num">${num(r.vendidas, 1)}</b><span>sacas vendidas</span></li></ol>
     ${r.guardadas < 0 ? '<div class="recado"><span>Há mais sacas vendidas do que prontas. Confira os lotes.</span></div>' : ''}
+    ${parte('Secando', bot('secagem', 'Pôr para secar'), `O ponto é perto de ${UMIDADE_SECO}% de umidade`)}${secando.length ? `<ul class="linhas">${secando.map(x => { const e = estadoSecagem(x); return `<li>${linha('secagem', x.id, x.nome, [`${x.onde}, ${e.dias} ${e.dias === 1 ? 'dia' : 'dias'}`, x.litros && `${num(x.litros)} litros`, e.ult && `medido em ${data(e.ult.data)}`].filter(Boolean).join(', '), e.ult ? num(e.ult.umidade, 1) + '%' : 'sem medir', e.seco ? 'entra' : '')}${e.seco ? bot('secou', 'Virou lote', x.id) : bot('medir', 'Medir', x.id)}</li>`; }).join('')}</ul>` : vazio('Nenhum café secando agora.')}
     ${parte('Lotes prontos', bot('lote', 'Novo lote'), 'Café já seco e beneficiado')}${lotes.length ? `<ul class="linhas">${lotes.map(l => `<li>${linha('lote', l.id, l.nome || 'Lote', [data(l.data), talhao(l.talhao)?.nome, l.bebida && 'bebida ' + l.bebida.toLowerCase(), l.local].filter(Boolean).join(', '), sc(l.sacas))}</li>`).join('')}</ul>` : vazio('Quando o café voltar da máquina, anote aqui quantas sacas de 60 kg deu.')}
     ${parte('Vendas', bot('venda', 'Nova venda'), r.precoMedio ? `Preço médio de ${real(r.precoMedio)} por saca` : '')}${vendas.length ? `<ul class="linhas">${vendas.map(v => `<li>${linha('venda', v.id, `${sc(v.sacas)}${v.comprador ? ' para ' + v.comprador : ''}`, `${data(v.data)}, ${real(v.preco)} a saca, ${v.pago ? 'recebida' : 'a receber'}`, real(liquidoVenda(v)), v.pago ? 'entra' : '')}</li>`).join('')}</ul>` : vazio('Nenhuma venda nesta safra.')}
     ${tal.length ? parte('Por talhão') + `<div class="tabela" tabindex="0" role="region" aria-label="Produção por talhão"><table><thead><tr><th>Talhão</th><th>Sacas est.</th><th>Sacas/ha</th><th>Panha</th><th>Adubo</th></tr></thead><tbody>${tal.map(({ t, r }) => `<tr><td>${h(t.nome)}<small>${medida(r.medidas)}</small></td><td class="num">${num(r.sacas, 1)}</td><td class="num">${r.porHa ? num(r.porHa, 1) : 'sem área'}</td><td class="num">${real(r.panha)}</td><td class="num">${real(r.adubo)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
@@ -306,7 +338,7 @@ function telaAdubo() {
 
 // ---------- Tela: Contas ----------
 function telaContas() {
-  const c = resumoContas(D), { pagar, receber } = pendencias(D), mov = movimentos(D), maior = c.categorias[0]?.[1] || 1;
+  const c = resumoContas(D), { pagar, receber } = pendencias(D), mov = movimentos(D), comp = compararSafras(D), maior = c.categorias[0]?.[1] || 1;
   $('#topo').innerHTML = topo('Contas da safra', `<p class="valor-topo num">${real(c.resultado)}</p><p class="topo-frase">${c.resultado < 0 ? 'ainda falta para a safra se pagar' : 'de sobra na safra, contando o que falta pagar e receber'}</p>
     <dl class="topo-dl"><dt>Entrou</dt><dd class="num">${real(c.entrou)}</dd><dt>Saiu</dt><dd class="num">${real(c.saiu)}</dd><dt>A receber</dt><dd class="num">${real(c.aReceber)}</dd><dt>A pagar</dt><dd class="num">${real(c.aPagar)}</dd></dl>`);
   const abre = (x, valor, classe) => x.ref[0] === 'pessoa' ? `<a class="abre lado" href="#gente/${h(x.ref[1])}"><span><strong>${h(x.desc)}</strong></span><span class="num ${classe}">${valor}</span></a>`
@@ -316,17 +348,20 @@ function telaContas() {
     ${c.categorias.length ? parte('Para onde foi o dinheiro', '', c.porSaca ? `${real(c.porSaca)} de custo por saca ${c.baseReal ? 'pronta' : 'estimada'}` : '') + `<ul class="barras">${c.categorias.map(([n, v]) => `<li title="${h(n)}: ${real(v)}, ${num(v / c.custo * 100, 0)}% do custo"><div><span>${h(n)}</span><b class="num">${real(v)}</b></div><i style="width:${(v / maior * 100).toFixed(1)}%"></i></li>`).join('')}</ul>` : ''}
     ${pagar.length ? parte('A pagar') + `<ul class="linhas">${pagar.map(x => pend(x, 'Paguei', '')).join('')}</ul>` : ''}
     ${receber.length ? parte('A receber') + `<ul class="linhas">${receber.map(x => pend(x, 'Recebi', 'entra')).join('')}</ul>` : ''}
-    ${parte('Entradas e saídas', mov.length ? bot('planilha-caixa', 'Baixar planilha') : '')}${mov.length ? `<ul class="linhas">${mov.slice(0, ui.movs).map(m => `<li>${abre(m, (m.valor > 0 ? '+ ' : '− ') + real(Math.abs(m.valor)), m.valor > 0 ? 'entra' : '')}</li>`).join('')}</ul>${mov.length > ui.movs ? `<div class="botoes solto">${bot('mais-movs', 'Mostrar mais', '', '')}</div>` : ''}` : vazio('Vales, acertos, compras, despesas e vendas pagas aparecem aqui sozinhos.')}`;
+    ${parte('Entradas e saídas', mov.length ? bot('planilha-caixa', 'Baixar planilha') : '')}${mov.length ? `<ul class="linhas">${mov.slice(0, ui.movs).map(m => `<li>${abre(m, (m.valor > 0 ? '+ ' : '− ') + real(Math.abs(m.valor)), m.valor > 0 ? 'entra' : '')}</li>`).join('')}</ul>${mov.length > ui.movs ? `<div class="botoes solto">${bot('mais-movs', 'Mostrar mais', '', '')}</div>` : ''}` : vazio('Vales, acertos, compras, despesas e vendas pagas aparecem aqui sozinhos.')}
+    ${parte('Comparar safras', bot('safra-passada', 'Safra passada'))}${comp.length > 1 ? `<div class="tabela" tabindex="0" role="region" aria-label="Comparação de safras"><table><thead><tr><th>Safra</th><th>Sacas</th><th>Custo da saca</th><th>Sobra</th></tr></thead><tbody>${comp.map(x => `<tr><td>${h(x.nome)}</td><td class="num">${num(x.sacas, 1)}</td><td class="num">${x.porSaca ? real(x.porSaca) : 'sem dados'}</td><td class="num ${x.sobra < 0 ? 'deve' : 'entra'}">${real(x.sobra)}</td></tr>`).join('')}</tbody></table></div>` : vazio('Anote o total da safra passada para comparar com esta.')}`;
 }
 
 // ---------- Tela: Ajustes ----------
 function telaAjustes() {
-  $('#topo').innerHTML = topo('Ajustes', '', '#inicio'); const c = D.config;
-  return `${recados()}${parte('Safra')}<ul class="linhas">${D.safras.map(s => `<li>${linha('safra', s.id, s.nome, s.id === D.safraAtiva ? 'Aberta agora' : 'Toque para abrir', '')}</li>`).join('')}</ul><div class="botoes solto">${bot('nova-safra', 'Começar outra safra', '', '')}</div>
+  $('#topo').innerHTML = topo('Ajustes', '', '#inicio'); const c = D.config, faltam = ligado() ? pendentesDe(D, sinc.base).length : 0;
+  return `${recados()}${parte('Safra')}<ul class="linhas">${D.safras.map(s => `<li>${linha('safra', s.id, s.nome, s.passada ? 'Só o resumo, para comparar' : s.id === D.safraAtiva ? 'Aberta agora' : 'Toque para abrir', '')}</li>`).join('')}</ul><div class="botoes solto">${bot('nova-safra', 'Começar outra safra', '', '')}</div>
     ${parte('Talhões', bot('talhao', 'Novo talhão'))}<ul class="linhas">${D.talhoes.map(t => `<li>${linha('talhao', t.id, t.nome, [t.ha && num(t.ha) + ' ha', t.pes && num(t.pes) + ' pés', t.variedade].filter(Boolean).join(', '), t.preco ? real(t.preco) : '')}</li>`).join('')}</ul>
     ${parte('Medidas e preços', bot('config', 'Mudar'))}<ul class="linhas"><li><span class="abre lado">Fazenda<span>${h(c.fazenda || 'sem nome')}</span></span></li><li><span class="abre lado">Medida da panha<span>${h(c.medida)} de ${num(c.litrosMedida)} litros</span></span></li><li><span class="abre lado">Preço de costume<span class="num">${real(c.preco)}</span></span></li><li><span class="abre lado">Litros da roça por saca<span class="num">${num(c.litrosSaca)}</span></span></li><li><span class="abre lado">Salário mínimo<span class="num">${real(c.salarioMinimo)}</span></span></li></ul>
+    ${parte('Caderno da família')}${!NUVEM ? vazio('Ainda não está ligado. O passo a passo está no LEIA-ME do projeto.') : ligado() ? `<div class="vazio"><p>${h(sessao.email)}</p><p>${faltam ? `${faltam} ${faltam === 1 ? 'anotação espera' : 'anotações esperam'} a internet.` : 'Tudo guardado na nuvem.'}${estadoNuvem === 'erro' ? ' A última tentativa falhou; o app tenta de novo sozinho.' : ''}</p><div class="botoes">${bot('juntar', 'Juntar agora')}${bot('sair', 'Sair da conta')}</div></div>` : `<div class="vazio"><p>Entre com a sua conta para anotar junto com a família e guardar tudo na nuvem.</p><div class="botoes">${bot('entrar', 'Entrar', '', 'cheio')}</div></div>`}
+    ${parte('Lavoura', bot('cidade', c.local ? 'Mudar cidade' : 'Escolher cidade'), c.local ? `Previsão do tempo de ${c.local.nome}` : 'Para mostrar a previsão do tempo')}
     ${parte('Cópia de segurança', '', D.ultimaCopia ? `Última em ${data(D.ultimaCopia)}` : 'Nenhuma feita ainda')}<div class="botoes solto">${bot('copia', 'Fazer cópia', '', 'cheio')}<label class="botao">Restaurar cópia<input type="file" id="restaurar" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${bot('planilha-panha', 'Planilha da panha', '', '')}</div>
-    <p class="nota">Tudo fica só neste aparelho e funciona sem internet. Se perder o celular ou limpar os dados do navegador, só a cópia traz o caderno de volta.</p>
+    <p class="nota">${ligado() ? 'O caderno fica neste aparelho e na nuvem da família. Quem tem conta vê e muda tudo, inclusive os valores pagos.' : 'Tudo fica só neste aparelho e funciona sem internet. Se perder o celular ou limpar os dados do navegador, só a cópia traz o caderno de volta.'}</p>
     <p class="nota">O app soma a produção e os vales, e quem paga escreve o valor do acerto. Registro, INSS, FGTS, férias e 13º ficam com o contador ou o sindicato rural.</p>
     <div class="botoes solto">${bot('zerar', 'Apagar tudo e recomeçar', '', 'perigo')}</div>`;
 }
@@ -369,7 +404,7 @@ const ACOES = {
   soma(id, e) {
     const qtd = +e.dataset.qtd, preco = precoAtual();
     if (!preco) return ACOES.preco();
-    mudar(() => somarPanha(D, { data: ui.data, pessoa: id, talhao: ui.talhao, tipo: ui.tipo, qtd, preco }), `${qtd === 1 ? 'Mais 1' : 'Mais meio'} ${D.config.medida} para ${pessoa(id).nome}`);
+    mudar(() => somarPanha(D, { data: ui.data, pessoa: id, talhao: ui.talhao, tipo: ui.tipo, qtd, preco, ap: APARELHO }), `${qtd === 1 ? 'Mais 1' : 'Mais meio'} ${D.config.medida} para ${pessoa(id).nome}`);
     navigator.vibrate?.(30);
   },
   tira(id) {
@@ -460,12 +495,26 @@ const ACOES = {
     if (!dlg.open) dlg.showModal();
   },
 
-  lote(id) {
+  secagem(id) {
+    const x = D.secagens.find(y => y.id === id);
+    abrirForm({ titulo: x ? 'Editar secagem' : 'Pôr para secar', texto: x?.medicoes?.length ? `Medições: ${x.medicoes.map(m => `${data(m.data)} ${num(m.umidade, 1)}%`).join(', ')}` : '',
+      campos: [{ n: 'nome', rot: 'Nome', val: x?.nome ?? `Secagem ${daSafra(D, 'secagens').length + 1}`, obrig: true }, { n: 'data', rot: 'Espalhado em', tipo: 'data', val: x?.data || hoje(), meio: true }, { n: 'onde', rot: 'Onde', tipo: 'select', val: x?.onde || 'Terreiro', op: ['Terreiro', 'Terreiro coberto', 'Secador'].map(y => [y, y]), meio: true }, { n: 'talhao', rot: 'Talhão', tipo: 'select', val: x?.talhao || '', op: [['', 'Misturado'], ...opTalhao()], meio: true }, { n: 'litros', rot: 'Litros da roça', tipo: 'numero', val: x?.litros, meio: true }],
+      aoSalvar: v => mudar(() => salvarEm('secagens', x, v, { safra: D.safraAtiva, medicoes: [] }), `${v.nome} secando`), apagar: x ? () => mudar(() => tirar('secagens', id), 'Secagem apagada') : null });
+  },
+  medir(id) {
+    const x = D.secagens.find(y => y.id === id);
+    abrirForm({ titulo: `Umidade de ${x.nome}`, campos: [{ n: 'umidade', rot: 'Umidade (%)', tipo: 'numero', obrig: true, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: hoje(), meio: true }],
+      checar: v => v.umidade > 80 ? { umidade: 'A umidade vai até 80%.' } : v.data < x.data ? { data: 'O café foi espalhado depois desse dia.' } : {},
+      resumo: v => v.umidade && v.umidade <= UMIDADE_SECO ? linhaRes('Está seco', `até ${UMIDADE_SECO}%`) : '',
+      aoSalvar: v => mudar(() => { x.medicoes = [...(x.medicoes || []).filter(m => m.data !== v.data), v].sort((a, b) => a.data.localeCompare(b.data)); }, `${x.nome} com ${num(v.umidade, 1)}%`) });
+  },
+  secou(id) { ACOES.lote('', null, D.secagens.find(y => y.id === id)); },
+  lote(id, e, de) {
     const l = D.lotes.find(x => x.id === id);
-    abrirForm({ titulo: l ? 'Editar lote' : 'Novo lote', campos: [{ n: 'sacas', rot: 'Sacas de 60 kg', tipo: 'numero', val: l?.sacas, obrig: true, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: l?.data || hoje(), meio: true }, { n: 'nome', rot: 'Nome do lote', val: l?.nome ?? `Lote ${daSafra(D, 'lotes').length + 1}`, obrig: true, meio: true }, { n: 'talhao', rot: 'Talhão', tipo: 'select', val: l?.talhao || '', op: [['', 'Misturado'], ...opTalhao()], meio: true },
-      { n: 'litros', rot: 'Litros da roça que entraram', tipo: 'numero', val: l?.litros, dica: 'Se souber, o app mostra quantos litros dão uma saca na sua lavoura.' }, { n: 'bebida', rot: 'Bebida', tipo: 'select', val: l?.bebida || '', op: [['', 'Não provado'], ...['Estritamente mole', 'Mole', 'Apenas mole', 'Dura', 'Riada', 'Rio'].map(x => [x, x])], meio: true }, { n: 'local', rot: 'Onde está', val: l?.local, meio: true, lista: [...new Set(['Tulha', 'Cooperativa', 'Armazém', ...usados('lotes', 'local')])] }],
+    abrirForm({ titulo: l ? 'Editar lote' : 'Novo lote', campos: [{ n: 'sacas', rot: 'Sacas de 60 kg', tipo: 'numero', val: l?.sacas, obrig: true, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: l?.data || hoje(), meio: true }, { n: 'nome', rot: 'Nome do lote', val: l?.nome ?? de?.nome ?? `Lote ${daSafra(D, 'lotes').length + 1}`, obrig: true, meio: true }, { n: 'talhao', rot: 'Talhão', tipo: 'select', val: l?.talhao || de?.talhao || '', op: [['', 'Misturado'], ...opTalhao()], meio: true },
+      { n: 'litros', rot: 'Litros da roça que entraram', tipo: 'numero', val: l?.litros ?? de?.litros, dica: 'Se souber, o app mostra quantos litros dão uma saca na sua lavoura.' }, { n: 'bebida', rot: 'Bebida', tipo: 'select', val: l?.bebida || '', op: [['', 'Não provado'], ...['Estritamente mole', 'Mole', 'Apenas mole', 'Dura', 'Riada', 'Rio'].map(x => [x, x])], meio: true }, { n: 'local', rot: 'Onde está', val: l?.local, meio: true, lista: [...new Set(['Tulha', 'Cooperativa', 'Armazém', ...usados('lotes', 'local')])] }],
       resumo: v => v.sacas && v.litros ? linhaRes('Rendimento', `${num(v.litros / v.sacas, 0)} litros por saca`) : '',
-      aoSalvar: v => mudar(() => salvarEm('lotes', l, v, { safra: D.safraAtiva }), `${v.nome} com ${sc(v.sacas)}`), apagar: l ? () => mudar(() => tirar('lotes', id), 'Lote apagado') : null });
+      aoSalvar: v => mudar(() => { salvarEm('lotes', l, v, { safra: D.safraAtiva }); if (de) { de.fim = v.data; de.lote = D.lotes.at(-1).id; } }, `${v.nome} com ${sc(v.sacas)}`), apagar: l ? () => mudar(() => { tirar('lotes', id); D.secagens.forEach(x => { if (x.lote === id) { delete x.fim; delete x.lote; } }); }, 'Lote apagado') : null });
   },
   venda(id) {
     const x = D.vendas.find(y => y.id === id), livre = arred(resumoSacas(D).guardadas + (x?.sacas || 0));
@@ -519,7 +568,13 @@ const ACOES = {
   quitar(id, e) { const x = D[e.dataset.lista].find(y => y.id === id); mudar(() => { x.pago = true; x.pagoEm = hoje(); }, e.dataset.lista === 'vendas' ? 'Venda recebida' : 'Conta paga'); },
   'mais-movs'() { ui.movs += 30; desenhar(); },
 
-  safra(id) { mudar(() => { D.safraAtiva = id; }, `${D.safras.find(s => s.id === id).nome} aberta`); },
+  'safra-passada'(id) {
+    const s = D.safras.find(x => x.id === id), p = s?.passada, ano = anoDaSafra(hoje()) - 1;
+    abrirForm({ titulo: s ? 'Editar safra passada' : 'Anotar safra passada', texto: 'Só os totais, para comparar com a de agora.', campos: [{ n: 'nome', rot: 'Nome', val: s?.nome ?? `Safra ${ano}`, obrig: true }, { n: 'sacas', rot: 'Sacas colhidas', tipo: 'numero', val: p?.sacas, obrig: true }, { n: 'custo', rot: 'Quanto gastou', tipo: 'dinheiro', val: p?.custo, obrig: true, meio: true }, { n: 'entrou', rot: 'Quanto vendeu', tipo: 'dinheiro', val: p?.entrou, meio: true }],
+      checar: v => D.safras.some(x => x.id !== id && x.nome === v.nome) ? { nome: 'Já existe uma safra com esse nome.' } : {}, resumo: v => v.sacas && v.custo ? linhaRes('Custo da saca', real(Math.round(v.custo / v.sacas))) + linhaRes('Sobra', real(v.entrou - v.custo)) : '',
+      aoSalvar: ({ nome, ...passada }) => mudar(() => salvarEm('safras', s, { nome, passada }), `${nome} anotada`), apagar: s ? () => mudar(() => tirar('safras', id), 'Safra apagada') : null });
+  },
+  safra(id) { if (D.safras.find(s => s.id === id).passada) return ACOES['safra-passada'](id); mudar(() => { D.safraAtiva = id; }, `${D.safras.find(s => s.id === id).nome} aberta`); },
   'nova-safra'() {
     const prox = Math.max(anoDaSafra(hoje()), ...D.safras.map(s => +(s.nome.match(/\d{4}/)?.[0] || 0) + 1));
     abrirForm({ titulo: 'Começar outra safra', texto: 'A safra atual fica guardada. Panhadores, talhões e o que há no barracão continuam.', salvar: 'Começar safra', campos: [{ n: 'nome', rot: 'Nome', val: `Safra ${prox}`, obrig: true }], checar: v => D.safras.some(s => s.nome === v.nome) ? { nome: 'Já existe uma safra com esse nome.' } : {},
@@ -540,7 +595,31 @@ const ACOES = {
   'planilha-panha'() { planilha('panha', [['Dia', 'Panhador', 'Talhão', 'Tipo', 'Quantidade', 'Litros', 'Preço', 'Valor', 'Acertado'], ...[...daSafra(D, 'panha')].sort((a, b) => a.data.localeCompare(b.data)).map(p => [comoData(p.data).toLocaleDateString('pt-BR'), pessoa(p.pessoa)?.nome, talhao(p.talhao)?.nome, TIPOS[p.tipo], p.qtd, ehMedida(p) ? p.qtd * p.litros : 0, p.preco / 100, valorPanha(p) / 100, p.acerto ? 'Sim' : 'Não'])]); },
   'planilha-caixa'() { planilha('contas', [['Dia', 'Descrição', 'Tipo', 'Valor'], ...movimentos(D).reverse().map(m => [comoData(m.data).toLocaleDateString('pt-BR'), m.desc, m.cat, m.valor / 100])]); },
   exemplo() { mudar(() => { D = dadosExemplo(); }); },
-  zerar() { abrirForm({ titulo: D.exemplo ? 'Começar o seu caderno' : 'Apagar tudo?', texto: D.exemplo ? 'Os dados de exemplo saem e o caderno fica em branco.' : 'Todas as safras, panhadores e contas saem deste aparelho. Faça uma cópia antes.', salvar: D.exemplo ? 'Começar' : 'Apagar tudo', aoSalvar: () => { mudar(() => { D = dadosVazios(); ui.talhao = ''; ui.precos = {}; }, 'Caderno em branco'); location.hash = '#inicio'; } }); },
+  cidade() {
+    abrirForm({ titulo: 'Cidade da lavoura', salvar: 'Procurar', campos: [{ n: 'busca', rot: 'Nome da cidade', val: D.config.local?.nome.split(',')[0], obrig: true, dica: 'Só a cidade vai para o serviço de previsão, nada do caderno.' }],
+      aoSalvar: async v => {
+        let l = [];
+        try { l = (await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(v.busca)}&count=10&language=pt&countryCode=BR`)).json()).results || []; } catch { return avisar('Não consegui procurar. Confira a internet.'); }
+        l = l.filter(x => Number.isFinite(x.latitude) && Number.isFinite(x.longitude)).map(x => ({ nome: [x.name, x.admin1].filter(Boolean).join(', '), lat: arred(x.latitude), lon: arred(x.longitude), extra: x.admin2 && x.admin2 !== x.name ? ` (${x.admin2})` : '' }));
+        if (!l.length) return avisar('Não achei essa cidade. Tente só o nome, sem o estado.');
+        abrirForm({ titulo: 'Qual delas?', salvar: 'Usar esta', campos: [{ n: 'qual', rot: 'Cidade', tipo: 'select', val: '0', op: l.map((x, i) => [String(i), x.nome + x.extra]) }], aoSalvar: ({ qual }) => { const { nome, lat, lon } = l[+qual]; mudar(() => { D.config.local = { nome, lat, lon }; }, `Previsão de ${nome}`); buscarClima(); } });
+      } });
+  },
+  entrar() {
+    const troca = !sinc && !semUso(D);
+    abrirForm({ titulo: 'Entrar no caderno da família', texto: troca ? 'Se a família já tiver um caderno na nuvem, ele toma o lugar do que está neste celular. Antes, uma cópia do daqui vai para os downloads.' : '', salvar: 'Entrar', campos: [{ n: 'email', rot: 'E-mail', tipo: 'email', val: sessao?.email, obrig: true }, { n: 'senha', rot: 'Senha', tipo: 'senha', obrig: true }],
+      aoSalvar: async v => {
+        avisar('Entrando…');
+        try { await entrarNaFamilia(v.email, v.senha); avisar(estadoNuvem === 'ok' ? 'Pronto. O caderno agora junta com o da família.' : 'Entrou, mas ainda não juntou tudo. O app tenta de novo sozinho.'); }
+        catch (e) { console.warn(e); if (!sinc) { sessao = null; guardar('panha-sessao', null); } desenhar(); avisar(e.message === 'login' && e.status < 500 ? 'E-mail ou senha não conferem.' : e.status === 401 || e.status === 403 ? 'Esta conta ainda não foi liberada para o caderno.' : 'Não consegui entrar. Confira a internet e tente de novo.'); }
+      } });
+  },
+  sair() {
+    const n = pendentesDe(D, sinc.base).length;
+    abrirForm({ titulo: 'Sair da conta?', texto: `O caderno continua neste celular, mas para de juntar com o da família.${n ? ` ${n} anotações ainda não foram enviadas.` : ''}`, salvar: 'Sair', aoSalvar: sairDaFamilia });
+  },
+  async juntar() { if (!navigator.onLine) return avisar('Sem internet agora. O app junta sozinho quando voltar.'); await sincronizar(); avisar(estadoNuvem === 'ok' ? 'Tudo junto com a família.' : 'Não deu certo agora. O app tenta de novo sozinho.'); },
+  zerar() { if (sinc) return avisar('Este caderno é da família toda. Saia da conta antes de apagar daqui.'); abrirForm({ titulo: D.exemplo ? 'Começar o seu caderno' : 'Apagar tudo?', texto: D.exemplo ? 'Os dados de exemplo saem e o caderno fica em branco.' : 'Todas as safras, panhadores e contas saem deste aparelho. Faça uma cópia antes.', salvar: D.exemplo ? 'Começar' : 'Apagar tudo', aoSalvar: () => { mudar(() => { D = dadosVazios(); ui.talhao = ''; ui.precos = {}; }, 'Caderno em branco'); location.hash = '#inicio'; } }); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-acao]'); if (b) ACOES[b.dataset.acao](b.dataset.id || '', b); });
 document.addEventListener('change', e => {
@@ -585,14 +664,17 @@ function planilha(nome, linhas) {
 async function restaurar(arq) {
   if (!arq) return;
   $('#restaurar').value = '';
-  let d; try { d = JSON.parse(await arq.text()); } catch { /* recusado abaixo */ }
+  let d; try { d = preparar(JSON.parse(await arq.text())); } catch { /* recusado abaixo */ }
   if (!backupValido(d)) return avisar('Este arquivo não é uma cópia do Caderno da Panha.');
-  abrirForm({ titulo: 'Restaurar esta cópia?', texto: `Ela tem ${d.pessoas.length} panhadores e ${d.panha.length} lançamentos. O que está agora no aparelho será trocado por ela.`, salvar: 'Restaurar', aoSalvar: () => { mudar(() => { D = d; ui.talhao = ''; ui.precos = {}; }, 'Cópia restaurada'); } });
+  abrirForm({ titulo: 'Restaurar esta cópia?', texto: `Ela tem ${d.pessoas.length} panhadores e ${d.panha.length} lançamentos. O que está agora no aparelho será trocado por ela${sinc ? ', aqui e nos celulares da família' : ''}.`, salvar: 'Restaurar', aoSalvar: () => { mudar(() => { D = d; ui.talhao = ''; ui.precos = {}; }, 'Cópia restaurada'); } });
 }
 
-desenhar(); buscarCotacao();
-addEventListener('online', buscarCotacao);
+const atualizar = () => { buscarCotacao(); buscarClima(); sincronizar(); };
+const semCaderno = guardado(CHAVE) === null;
+desenhar(); (semCaderno ? recuperarEspelho() : Promise.resolve()).then(atualizar);
+addEventListener('online', atualizar);
+setInterval(() => { if (!document.hidden) sincronizar(); }, 45000);
 // Quem deixa o app aberto também recebe o preço novo.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) buscarCotacao(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizar(); });
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

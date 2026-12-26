@@ -2,7 +2,7 @@
 // Regras e contas do caderno. Sem tela aqui: este arquivo também roda no Node (testes.js).
 // Dinheiro é sempre guardado em centavos inteiros.
 
-const LISTAS = ['safras', 'talhoes', 'pessoas', 'panha', 'vales', 'acertos', 'produtos', 'compras', 'aplicacoes', 'lotes', 'vendas', 'despesas'];
+const LISTAS = ['safras', 'talhoes', 'pessoas', 'panha', 'vales', 'acertos', 'produtos', 'compras', 'aplicacoes', 'lotes', 'vendas', 'despesas', 'secagens'];
 
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const hoje = () => iso(new Date());
@@ -25,6 +25,8 @@ function dadosVazios(data = hoje()) {
   };
 }
 
+// Cópia ou caderno de versão antiga: cria as listas que ainda não existiam.
+const preparar = d => { if (d && typeof d === 'object') LISTAS.forEach(l => { d[l] ??= []; }); return d; };
 function backupValido(d) {
   return !!d && d.versao === 1 && !!d.config && typeof d.config === 'object'
     && LISTAS.every(l => Array.isArray(d[l]) && d[l].every(x => x && typeof x === 'object' && typeof x.id === 'string'))
@@ -67,11 +69,12 @@ function definirPanha(D, { data, pessoa, talhao, tipo, qtd, preco, especial }) {
   if (qtd > 0) D.panha.push({ id: novoId(), safra: D.safraAtiva, data, pessoa, talhao, tipo, qtd, preco, litros, ...(especial && { especial: true }) });
 }
 
-function somarPanha(D, { data, pessoa, talhao, tipo, qtd, preco }) {
-  const ja = D.panha.find(p => p.safra === D.safraAtiva && p.data === data && p.pessoa === pessoa && p.talhao === talhao && p.tipo === tipo && !p.acerto && !p.especial && p.preco === preco);
+// ap: cada celular soma no seu próprio lançamento, para dois anotando ao mesmo tempo não se apagarem.
+function somarPanha(D, { data, pessoa, talhao, tipo, qtd, preco, ap }) {
+  const ja = D.panha.find(p => p.safra === D.safraAtiva && p.data === data && p.pessoa === pessoa && p.talhao === talhao && p.tipo === tipo && !p.acerto && !p.especial && p.preco === preco && p.ap === ap);
   if (ja) { ja.qtd = arred(ja.qtd + qtd); if (ja.qtd <= 0) D.panha.splice(D.panha.indexOf(ja), 1); return ja; }
   if (qtd <= 0) return null;
-  const novo = { id: novoId(), safra: D.safraAtiva, data, pessoa, talhao, tipo, qtd, preco, litros: D.config.litrosMedida };
+  const novo = { id: novoId(), safra: D.safraAtiva, data, pessoa, talhao, tipo, qtd, preco, litros: D.config.litrosMedida, ...(ap && { ap }) };
   D.panha.push(novo);
   return novo;
 }
@@ -176,6 +179,20 @@ function carencias(D, dia = hoje()) {
   }).sort((a, b) => b.ate.localeCompare(a.ate));
 }
 
+// ---------- Secagem ----------
+const UMIDADE_SECO = 11;
+function estadoSecagem(s, dia = hoje()) {
+  const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), ult = [...(s.medicoes || [])].sort((a, b) => a.data.localeCompare(b.data)).at(-1);
+  return { ult, dias: Math.max(0, dias(s.data, s.fim || dia)), seco: !!ult && ult.umidade <= UMIDADE_SECO, medir: !s.fim && !(ult?.umidade <= UMIDADE_SECO) && dias(ult?.data || s.data, dia) >= 2 };
+}
+
+// ---------- Chuva ----------
+const vaiChover = d => d.chance >= 50 && d.mm >= 1;
+function lerClima(j) {
+  const d = j?.daily, n = (l, i) => { const x = Number(l?.[i]); return Number.isFinite(x) ? x : 0; };
+  return Array.isArray(d?.time) ? d.time.slice(0, 7).filter(t => /^\d{4}-\d{2}-\d{2}$/.test(t)).map((t, i) => ({ data: t, codigo: n(d.weather_code, i), max: n(d.temperature_2m_max, i), min: n(d.temperature_2m_min, i), mm: n(d.precipitation_sum, i), chance: n(d.precipitation_probability_max, i) })) : [];
+}
+
 // ---------- Sacas ----------
 const descontoVenda = v => Math.round(v.sacas * v.preco * (v.funrural || 0) / 100) + (v.outros || 0);
 const liquidoVenda = v => Math.round(v.sacas * v.preco) - descontoVenda(v);
@@ -252,6 +269,74 @@ function resumoContas(D, safra = D.safraAtiva) {
     porSaca: base ? Math.round(custo / base) : 0, baseReal: s.prontas > 0 && resta < 0.5, categorias: Object.entries(cats).sort((a, b) => b[1] - a[1]) };
 }
 
+// Uma linha por safra. Safra passada só tem o resumo que a pessoa escreveu.
+function compararSafras(D) {
+  return D.safras.map(s => {
+    if (s.passada) { const { sacas, custo, entrou } = s.passada; return { id: s.id, nome: s.nome, passada: true, sacas, porSaca: sacas ? Math.round(custo / sacas) : 0, sobra: entrou - custo }; }
+    const c = resumoContas(D, s.id), r = resumoSacas(D, s.id);
+    return { id: s.id, nome: s.nome, sacas: r.prontas || r.estimadas, porSaca: c.porSaca, sobra: c.resultado, vazia: !r.litros && !r.prontas && !c.custo && !c.entrou };
+  }).filter(x => !x.vazia).sort((a, b) => b.nome.localeCompare(a.nome, 'pt-BR'));
+}
+
+// ---------- Juntar cadernos ----------
+const canon = v => Array.isArray(v) ? `[${v.map(canon).join()}]` : v && typeof v === 'object' ? `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join()}}` : JSON.stringify(v ?? null);
+function marcaDe(v) {   // resumo curto do conteúdo, para saber o que mudou sem guardar tudo duas vezes
+  let a = 0xdeadbeef, b = 0x41c6ce57; const t = canon(v);
+  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
+  return (a >>> 0).toString(36) + (b >>> 0).toString(36) + t.length.toString(36);
+}
+function achatar(D) {
+  const m = new Map([['config/config', { lista: 'config', id: 'config', dados: D.config }]]);
+  LISTAS.forEach(l => D[l].forEach(x => m.set(`${l}/${x.id}`, { lista: l, id: x.id, dados: x })));
+  return m;
+}
+function pendentesDe(D, base) {
+  const agora = achatar(D), saida = [];
+  agora.forEach((x, chave) => { const marca = marcaDe(x.dados); if (base[chave] !== marca) saida.push({ ...x, chave, marca, apagado: false }); });
+  Object.keys(base).filter(k => !agora.has(k)).forEach(chave => { const i = chave.indexOf('/'); saida.push({ chave, lista: chave.slice(0, i), id: chave.slice(i + 1), dados: {}, apagado: true }); });
+  return saida;
+}
+// Os ids começam pela hora em que foram criados, então a ordem é a de anotação em todo aparelho.
+const ordenar = D => LISTAS.forEach(l => D[l].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) * (l === 'safras' ? -1 : 1)));
+function trocarConteudo(alvo, novo) { Object.keys(alvo).forEach(k => { if (!(k in novo)) delete alvo[k]; }); Object.assign(alvo, novo); }
+function garantirMinimo(D) {
+  if (!D.talhoes.length) D.talhoes.push({ id: novoId(), nome: 'Lavoura', ha: 0, pes: 0, variedade: '', preco: 0 });
+  if (!D.safras.some(s => !s.passada)) D.safras.unshift({ id: novoId(), nome: `Safra ${anoDaSafra(hoje())}` });
+  if (!D.safras.some(s => s.id === D.safraAtiva && !s.passada)) D.safraAtiva = D.safras.find(s => !s.passada).id;
+}
+function aplicarLinhas(D, linhas, base) {
+  let mudou = false; const novas = [];
+  for (const { lista, id, dados, apagado } of linhas) {
+    const conf = lista === 'config' && id === 'config', chave = `${lista}/${id}`;
+    if (!conf && (!LISTAS.includes(lista) || !apagado && dados?.id !== id)) continue;
+    const aqui = conf ? D.config : D[lista].find(x => x.id === id), marcaAqui = aqui && marcaDe(aqui);
+    // Mudou aqui e ainda não foi enviado: vale o daqui. A configuração de fábrica não conta como mudança.
+    if (marcaAqui !== base[chave] && !(conf && !base[chave])) continue;
+    if (apagado) { if (aqui && !conf) { D[lista].splice(D[lista].indexOf(aqui), 1); mudou = true; } delete base[chave]; continue; }
+    const marca = marcaDe(dados); base[chave] = marca;
+    if (marca === marcaAqui) continue;
+    if (aqui) trocarConteudo(aqui, dados); else { D[lista].push(dados); if (lista === 'safras' && !dados.passada) novas.push(id); }
+    mudou = true;
+  }
+  if (!mudou) return false;
+  ordenar(D);
+  if (novas.length) D.safraAtiva = D.safras.find(s => novas.includes(s.id)).id;   // alguém começou outra safra
+  garantirMinimo(D);
+  return true;
+}
+// Desfaz só o que aquela mudança fez, sem mexer no que chegou de outro celular depois dela.
+function desfazerMudanca(D, antes, depois) {
+  const A = achatar(antes), B = achatar(depois);
+  new Set([...A.keys(), ...B.keys()]).forEach(k => {
+    const a = A.get(k), b = B.get(k); if (a && b && canon(a.dados) === canon(b.dados)) return;
+    const { lista, id } = a || b; if (lista === 'config') return trocarConteudo(D.config, a.dados);
+    const i = D[lista].findIndex(x => x.id === id);
+    if (!a) { if (i >= 0) D[lista].splice(i, 1); } else if (i >= 0) trocarConteudo(D[lista][i], a.dados); else D[lista].push(a.dados);
+  });
+  ['safraAtiva', 'exemplo', 'ultimaCopia'].forEach(k => { if (antes[k] !== depois[k]) { if (antes[k] === undefined) delete D[k]; else D[k] = antes[k]; } });
+  ordenar(D); garantirMinimo(D);
+}
+
 // ---------- Dados de exemplo ----------
 function dadosExemplo(data = hoje()) {
   const D = dadosVazios(data), s = D.safraAtiva, d = n => somaDias(data, n);
@@ -277,9 +362,11 @@ function dadosExemplo(data = hoje()) {
     { id: novoId(), safra: s, data: d(-50), produto: 'a3', fornecedor: 'Cooperativa', qtd: 6, unitario: 9000, frete: 0, pago: true, pagoEm: d(-50), forma: 'Pix' }];
   D.aplicacoes = [{ id: novoId(), safra: s, data: d(-55), produto: 'a0', talhao: 't0', qtd: 20 }, { id: novoId(), safra: s, data: d(-54), produto: 'a0', talhao: 't1', qtd: 12 }, { id: novoId(), safra: s, data: d(-12), produto: 'a2', talhao: 't0', qtd: 1 }];
   D.lotes = [{ id: novoId(), safra: s, data: d(-1), nome: 'Lote 1', talhao: 't0', litros: 4000, sacas: 8, bebida: 'Dura', local: 'Tulha' }];
+  D.secagens = [{ id: novoId(), safra: s, data: d(-6), nome: 'Terreiro de cima', talhao: 't0', litros: 3200, onde: 'Terreiro', medicoes: [{ data: d(-4), umidade: 38 }, { data: d(-2), umidade: 22 }] }, { id: novoId(), safra: s, data: d(-9), nome: 'Terreiro de baixo', talhao: 't1', litros: 2400, onde: 'Terreiro', medicoes: [{ data: d(-1), umidade: 11 }] }];
   D.vendas = [{ id: novoId(), safra: s, data: d(0), comprador: 'Cooperativa', sacas: 5, preco: 175000, funrural: 1.63, outros: 0, pago: true, pagoEm: d(0) }];
   D.despesas = [{ id: novoId(), safra: s, data: d(-4), cat: 'Combustível', desc: 'Diesel do trator', valor: 32000, pago: true, pagoEm: d(-4) }, { id: novoId(), safra: s, data: d(-6), cat: 'Ferramentas e EPI', desc: 'Panos, luvas e peneiras', valor: 54000, pago: true, pagoEm: d(-6) }];
+  D.safras.push({ id: novoId(), nome: `Safra ${anoDaSafra(data) - 1}`, passada: { sacas: 96, custo: 11200000, entrou: 15900000 } });
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas };
+if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };

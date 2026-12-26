@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co https://api.open-meteo.com https://geocoding-api.open-meteo.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Caderno da Panha</title>
 <meta name="description" content="Controle da panha de café: panhadores, balaios, acertos, sacas, adubo e contas.">
 <meta name="theme-color" content="#0f4a30">
@@ -22,8 +22,10 @@
 <dialog id="folha" aria-labelledby="folha-titulo"></dialog>
 <div id="aviso" popover="manual" role="status" aria-live="polite"></div>
 <noscript>O Caderno da Panha precisa de JavaScript ligado para funcionar.</noscript>
+<script src="config.js"></script>
 <script src="dados.js"></script>
 <script src="recibo.js"></script>
+<script src="nuvem.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

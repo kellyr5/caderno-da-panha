@@ -132,3 +132,32 @@ test('diminuir tira uma medida, zera a meia que sobra e não mexe no que já foi
   ok.equal(R.tirarPanha(D, o), 1); ok.equal(D.panha[0].qtd, 1.5); R.tirarPanha(D, o); ok.equal(R.tirarPanha(D, o), 0.5); ok.equal(D.panha.length, 0); ok.equal(R.tirarPanha(D, o), 0);
   colhe(D, t, o.data, 3); R.fazerAcerto(D, { pessoa: 'j', data: o.data, ate: o.data }); ok.equal(R.tirarPanha(D, o), 0); ok.equal(D.panha[0].qtd, 3);
 });
+test('secagem: avisa quando mede pouco e quando chega em 11%', () => {
+  const x = { data: '2027-06-01', medicoes: [] };
+  ok.equal(R.estadoSecagem(x, '2027-06-02').medir, false); ok.equal(R.estadoSecagem(x, '2027-06-03').medir, true);
+  x.medicoes.push({ data: '2027-06-08', umidade: 11 }); const e = R.estadoSecagem(x, '2027-06-12'); ok.ok(e.seco); ok.equal(e.medir, false); ok.equal(e.dias, 11);
+});
+test('clima: lê a previsão e aguenta resposta estragada', () => {
+  const d = R.lerClima({ daily: { time: ['2027-06-01', 'x'], weather_code: [63], precipitation_sum: [12], precipitation_probability_max: [null] } });
+  ok.equal(d.length, 1); ok.equal(R.vaiChover(d[0]), false); ok.ok(R.vaiChover({ chance: 60, mm: 12 })); ok.deepEqual(R.lerClima({ error: true }), []); ok.deepEqual(R.lerClima(null), []);
+});
+test('comparar safras junta a passada com a atual', () => {
+  const { D, t } = base(); colhe(D, t, '2027-06-10', 80); D.safras.push({ id: 'v', nome: 'Safra 2026', passada: { sacas: 100, custo: 5000000, entrou: 9000000 } });
+  const c = R.compararSafras(D); ok.deepEqual(c.map(x => [x.nome, x.sacas, x.porSaca, x.sobra]), [['Safra 2027', 10, 24000, -240000], ['Safra 2026', 100, 50000, 4000000]]);
+});
+test('caderno antigo, sem secagem, continua abrindo', () => { const D = R.dadosVazios(); delete D.secagens; ok.ok(R.backupValido(R.preparar(D))); });
+test('dois celulares: somam a mesma pessoa, sem um apagar o outro', () => {
+  const nuvem = new Map(), copia = x => JSON.parse(JSON.stringify(x));
+  const envia = (D, b) => R.pendentesDe(D, b).forEach(x => { nuvem.set(x.chave, copia({ lista: x.lista, id: x.id, dados: x.dados, apagado: x.apagado })); if (x.apagado) delete b[x.chave]; else b[x.chave] = x.marca; });
+  const { D: A, t } = base(), bA = {}; envia(A, bA);
+  const B = { ...R.dadosVazios(), safras: [], talhoes: [] }, bB = {}, recebe = (D, b) => R.aplicarLinhas(D, copia([...nuvem.values()]), b); recebe(B, bB);
+  ok.equal(B.safraAtiva, A.safraAtiva); ok.equal(B.config.preco, 3000); ok.equal(R.pendentesDe(B, bB).length, 0);
+  const o = { data: '2027-06-10', pessoa: 'j', talhao: t, tipo: 'pano', preco: 3000 };
+  R.somarPanha(A, { ...o, qtd: 2, ap: 'a' }); R.somarPanha(B, { ...o, qtd: 3, ap: 'b' }); envia(A, bA); envia(B, bB); recebe(A, bA); recebe(B, bB);
+  ok.equal(R.contaDaPessoa(A, 'j').bruto, 15000); ok.equal(R.contaDaPessoa(B, 'j').bruto, 15000);
+  const antes = copia(A); R.somarPanha(A, { ...o, qtd: 1, ap: 'a' }); const depois = copia(A);                                       // A soma...
+  R.somarPanha(B, { ...o, qtd: 1, ap: 'b' }); envia(B, bB); recebe(A, bA); R.desfazerMudanca(A, antes, depois);                        // ...chega um de B, A desfaz o seu
+  ok.equal(R.contaDaPessoa(A, 'j').bruto, 18000);
+  A.pessoas[0].nome = 'João A'; B.pessoas[0].nome = 'João B'; envia(B, bB); recebe(A, bA); ok.equal(A.pessoas[0].nome, 'João A'); envia(A, bA); recebe(B, bB); ok.equal(B.pessoas[0].nome, 'João A');
+  B.panha = []; envia(B, bB); recebe(A, bA); ok.equal(A.panha.length, 0); ok.equal(R.aplicarLinhas(A, [{ lista: 'x', id: '1', dados: {} }, { lista: 'panha', id: '2', dados: { id: '3' } }], bA), false);
+});
