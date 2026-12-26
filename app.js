@@ -321,7 +321,7 @@ function recados() {
   if (sinc && !sessao) return `<div class="recado"><span>Entre de novo para o caderno da família voltar a juntar.</span>${bot('entrar', 'Entrar')}</div>`;
   if (ligado() && Date.now() - sinc.vista < 7 * 864e5) return '';
   const passou = D.ultimaCopia ? D.ultimaCopia < somaDias(hoje(), -7) : D.panha.some(p => p.data < somaDias(hoje(), -7));
-  return passou ? `<div class="recado"><span>O caderno só existe neste aparelho. Guarde uma cópia.</span>${bot('copia', 'Fazer cópia')}</div>` : '';
+  return passou ? `<div class="recado"><span>O caderno só existe neste aparelho. Guarde uma cópia fora dele.</span>${bot('copia', temEnvio() ? 'Enviar cópia' : 'Fazer cópia')}</div>` : '';
 }
 
 const resumoOutra = x => [x.pagar.length && 'falta pagar', x.receber.length && `falta receber ${real(soma(x.receber, y => y.valor))}`, x.sacas && `${sc(x.sacas)} ${x.sacas === 1 ? 'guardada' : 'guardadas'}`].filter(Boolean).map((t, i) => i ? t : maiuscula(t)).join(', ');
@@ -454,8 +454,8 @@ function telaAjustes() {
     ${parte('Medidas e preços', bot('config', 'Mudar'))}<ul class="linhas"><li><span class="abre lado">Fazenda<span>${h(c.fazenda || 'sem nome')}</span></span></li><li><span class="abre lado">Medida da panha<span>${h(c.medida)} de ${num(c.litrosMedida)} litros</span></span></li><li><span class="abre lado">Preço de costume<span class="num">${real(c.preco)}</span></span></li><li><span class="abre lado">Litros da roça por saca<span class="num">${num(c.litrosSaca)}</span></span></li><li><span class="abre lado">Salário mínimo<span class="num">${real(c.salarioMinimo)}</span></span></li></ul>
     ${!NUVEM ? '' : parte('Caderno da família') + (ligado() ? `<div class="vazio"><p>${h(sessao.email)}</p><p>${faltam ? `${faltam} ${faltam === 1 ? 'anotação espera' : 'anotações esperam'} a internet.` : 'Tudo guardado na nuvem.'}${estadoNuvem === 'erro' ? ' A última tentativa falhou; o app tenta de novo sozinho.' : ''}</p><div class="botoes">${bot('juntar', 'Juntar agora')}${bot('sair', 'Sair da conta')}</div></div>` : `<div class="vazio"><p>Entre com a sua conta para anotar junto com a família e guardar tudo na nuvem.</p><div class="botoes">${bot('entrar', 'Entrar', '', 'cheio')}</div></div>`)}
     ${parte('Lavoura', bot('cidade', c.local ? 'Mudar cidade' : 'Escolher cidade'), c.local ? `Previsão do tempo de ${c.local.nome}` : 'Para mostrar a previsão do tempo')}
-    ${parte('Cópia de segurança', '', D.ultimaCopia ? `Última em ${data(D.ultimaCopia)}` : 'Nenhuma feita ainda')}<div class="botoes solto">${bot('copia', 'Fazer cópia', '', 'cheio')}<label class="botao">Restaurar cópia<input type="file" id="restaurar" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${bot('planilha-panha', 'Planilha da panha', '', '')}</div>
-    <p class="nota">${ligado() ? 'O caderno fica neste aparelho e na nuvem da família. Quem tem conta vê e muda tudo, inclusive os valores pagos.' : 'Tudo fica só neste aparelho e funciona sem internet. Se perder o celular ou limpar os dados do navegador, só a cópia traz o caderno de volta.'}</p>
+    ${parte('Cópia de segurança', '', D.ultimaCopia ? `Última em ${data(D.ultimaCopia)}` : 'Nenhuma feita ainda')}<div class="botoes solto">${temEnvio() ? bot('copia', 'Enviar cópia', '', 'cheio') + bot('baixar-copia', 'Baixar cópia', '', '') : bot('baixar-copia', 'Baixar cópia', '', 'cheio')}<label class="botao">Restaurar cópia<input type="file" id="restaurar" accept=".txt,.json,text/plain,application/json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${bot('planilha-panha', 'Planilha da panha', '', '')}</div>
+    <p class="nota">${ligado() ? 'O caderno fica neste aparelho e na nuvem da família. Quem tem conta vê e muda tudo, inclusive os valores pagos.' : 'Tudo fica só neste aparelho e funciona sem internet. Se perder o celular ou limpar os dados do navegador, só a cópia traz o caderno de volta. Mande para o seu WhatsApp ou guarde no Drive. Ela leva nomes, CPFs e valores, então não mande para outras pessoas.'}</p>
     <p class="nota">O app soma a produção e os vales, e quem paga escreve o valor do acerto. Registro, INSS, FGTS, férias e 13º ficam com o contador ou o sindicato rural.</p>
     <div class="botoes solto">${bot('zerar', 'Apagar tudo e recomeçar', '', 'perigo')}</div>`;
 }
@@ -738,7 +738,16 @@ const ACOES = {
       { n: 'preco', rot: 'Preço de costume', tipo: 'dinheiro', val: c.preco, meio: true }, { n: 'litrosSaca', rot: 'Litros por saca pronta', tipo: 'numero', val: c.litrosSaca, obrig: true, meio: true }, { n: 'salarioMinimo', rot: 'Salário mínimo', tipo: 'dinheiro', val: c.salarioMinimo, obrig: true, meio: true, dica: 'Se o sindicato da região tiver piso maior, use o piso.' }, { n: 'funrural', rot: 'Funrural e Senar (%)', tipo: 'numero', val: c.funrural, zero: true, meio: true, dica: 'Confirme com o contador.' }],
       resumo: v => linhaRes('Mínimo garantido por dia', real(Math.round(v.salarioMinimo / 26))), aoSalvar: v => mudar(() => Object.assign(c, v), 'Ajustes salvos') });
   },
-  copia() { baixar(`caderno-da-panha-${hoje()}.json`, JSON.stringify(D), 'application/json'); D.ultimaCopia = hoje(); gravar(); desenhar(); avisar('Cópia salva nos downloads. Mande para você mesmo no WhatsApp ou e-mail.'); },
+// Envia pelo menu do celular (WhatsApp, Drive, e-mail). Vai como .txt porque o Android não deixa compartilhar .json.
+  async copia() {
+    const arq = arquivoCopia(); if (!podeEnviar(arq)) return ACOES['baixar-copia']();
+    try { await navigator.share({ files: [arq], title: 'Cópia do Caderno da Panha' }); } catch (e) {
+      if (e.name !== 'AbortError' && e.name !== 'InvalidStateError') ACOES['baixar-copia']();
+      return;
+    }
+    copiou('Confira se a cópia chegou onde você mandou.');
+  },
+  'baixar-copia'() { const arq = arquivoCopia(); baixar(arq.name, arq, arq.type); copiou('Cópia salva nos downloads deste aparelho. Guarde também fora dele.'); },
   'planilha-panha'() { planilha('panha', [['Dia', 'Panhador', 'Talhão', 'Tipo', 'Quantidade', 'Litros', 'Preço', 'Valor', 'Acertado'], ...[...daSafra(D, 'panha')].sort((a, b) => a.data.localeCompare(b.data)).map(p => [comoData(p.data).toLocaleDateString('pt-BR'), pessoa(p.pessoa)?.nome, talhao(p.talhao)?.nome, TIPOS[p.tipo], p.qtd, ehMedida(p) ? p.qtd * p.litros : 0, p.preco / 100, valorPanha(p) / 100, p.acerto ? 'Sim' : 'Não'])]); },
   'planilha-caixa'() { planilha('contas', [['Dia', 'Descrição', 'Tipo', 'Valor'], ...movimentos(D).reverse().map(m => [comoData(m.data).toLocaleDateString('pt-BR'), m.desc, m.cat, m.valor / 100])]); },
   exemplo() { mudar(() => { D = dadosExemplo(); }); },
@@ -777,9 +786,13 @@ document.addEventListener('change', e => {
 });
 
 // ---------- Recibo, cópia e planilha ----------
+const arquivoCopia = () => new File([JSON.stringify(D)], `caderno-da-panha-${hoje()}.txt`, { type: 'text/plain' });
+const podeEnviar = arq => !!navigator.canShare?.({ files: [arq] });
+const temEnvio = () => podeEnviar(new File(['x'], 'x.txt', { type: 'text/plain' }));
+function copiou(recado) { D.ultimaCopia = hoje(); gravar(); desenhar(); avisar(recado); }
 const arquivoPdf = (nome, bytes) => new File([bytes], nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').toLowerCase() + '.pdf', { type: 'application/pdf' });
 function mostrarPdf({ titulo, txt, arq, registro, falta = [], desfazer }) {
-  const dlg = $('#folha'), envia = !!navigator.canShare?.({ files: [arq] });
+  const dlg = $('#folha'), envia = podeEnviar(arq);
   dlg.innerHTML = `<div class="folha"><h2 id="folha-titulo">${h(titulo)}</h2>${falta.length ? alerta(`Para valer na declaração, falta ${falta.join(', ').replace(/, ([^,]*)$/, ' e $1')}.`) : ''}<p class="recibo">${h(txt)}</p>${registro ? `<label class="marca-ass"><input type="checkbox" data-r="assinado" ${registro.assinado ? 'checked' : ''}> A pessoa já assinou o papel</label>` : ''}
     <div class="acoes">${envia ? '<button type="button" class="botao cheio" data-r="enviar">Enviar PDF</button>' : ''}<button type="button" class="botao ${envia ? '' : 'cheio'}" data-r="baixar">Baixar PDF</button><button type="button" class="botao" data-r="texto">Enviar só o texto</button>${desfazer ? '<button type="button" class="botao perigo" data-r="desfazer">Desfazer acerto</button>' : ''}<button type="button" class="botao" data-folha="fechar">Fechar</button></div></div>`;
   dlg.querySelector('.folha').onclick = async e => {

@@ -22,6 +22,12 @@ Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq ofere
 
 Toque no preço para ver o gráfico e criar o aviso. O app guarda um preço por dia útil em que foi aberto com internet; dias sem abrir ficam de fora. O aviso aparece no Início ao abrir o app, não como notificação do celular. O histórico de preços fica só no aparelho e não vai na cópia de segurança.
 
+## Cópia de segurança
+
+Em Ajustes, **Enviar cópia** abre o menu do celular para mandar o arquivo ao WhatsApp, ao Drive ou ao e-mail. Onde o navegador não tem esse menu, fica só **Baixar cópia**. O app lembra de fazer outra depois de 7 dias. O arquivo tem CPFs e valores: guarde só para você.
+
+Para voltar o caderno, em outro celular ou no mesmo: baixe o arquivo que você guardou, abra o app e toque em Ajustes, **Restaurar cópia**. As cópias antigas, em `.json`, continuam servindo.
+
 ## Quando começa outra safra
 
 Cada safra tem a sua conta. O que falta pagar ou receber e as sacas guardadas da safra anterior continuam aparecendo, com o nome dela, até serem resolvidos. O pagamento entra na conta da safra em que o serviço foi feito. Vale que sobrou pode ser descontado na safra nova.
