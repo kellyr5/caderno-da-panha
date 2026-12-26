@@ -194,3 +194,26 @@ test('relatório em PDF: aponta certo e quebra página', () => {
   const b = Buffer.from(pdfRelatorio({ titulo: 'T', quem: ['X'], grupos: [g, g], total: 'R$ 2,00', nota: 'n' })).toString('latin1'), x = +b.match(/startxref\n(\d+)/)[1];
   ok.match(b, /\/Count [4-6] /); [...b.slice(x).matchAll(/(\d{10}) 00000 n/g)].forEach((m, i) => ok.ok(b.slice(+m[1]).startsWith(`${i + 1} 0 obj`)));
 });
+test('outra safra: dívida, vale e saca guardada não somem, e cada safra fica com a sua conta', () => {
+  const { D, t } = base(), velha = D.safraAtiva; colhe(D, t, '2027-06-10', 10);
+  D.lotes.push({ id: 'l', safra: velha, sacas: 5, data: '2027-08-01' }); D.despesas.push({ id: 'd', safra: velha, valor: 7000, data: '2027-08-01', cat: 'Outros', pago: false });
+  const antes = R.resumoContas(D, velha), deve = R.contaDaPessoa(D, 'j').saldo;
+  D.safras.unshift({ id: 'nova', nome: 'Safra 2028' }); D.safraAtiva = 'nova';
+  const o = R.deOutrasSafras(D); ok.equal(o.length, 1); ok.equal(o[0].sacas, 5); ok.equal(o[0].pagar.reduce((n, x) => n + x.valor, 0), deve + 7000);
+  ok.equal(R.saldoTotal(D, 'j'), deve); ok.equal(R.resumoContas(D).custo, 0);
+  const a = R.fazerAcerto(D, { pessoa: 'j', data: '2027-10-01', ate: '2027-10-01', safra: velha, pagar: deve - 100 });
+  ok.equal(a.safra, velha); ok.equal(R.saldoTotal(D, 'j'), 100); ok.equal(R.resumoContas(D, velha).custo, antes.custo); ok.equal(R.resumoContas(D).custo, 0);
+  const b = R.fazerAcerto(D, { pessoa: 'j', data: '2027-10-02', ate: '2027-10-02', safra: velha }); ok.equal(b.liquido, 100); ok.equal(R.saldoTotal(D, 'j'), 0); ok.equal(R.podeDesfazer(D, a.id), false);
+});
+test('vale que sobrou passa para a safra de agora, e o acerto que o gerou trava depois de descontado', () => {
+  const { D, t } = base(), velha = D.safraAtiva; colhe(D, t, '2027-06-10', 1); const ganhou = R.contaDaPessoa(D, 'j').saldo;
+  D.vales.push({ id: 'v', safra: velha, pessoa: 'j', data: '2027-06-10', valor: ganhou + 5000, tipo: 'dinheiro' });
+  const a = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-11', ate: '2027-06-11', pagar: 0 }); D.safras.unshift({ id: 'nova', nome: 'Safra 2028' }); D.safraAtiva = 'nova';
+  ok.equal(R.saldoTotal(D, 'j'), -5000); R.trazerVales(D, 'j', velha); ok.equal(R.contaDaPessoa(D, 'j').saldo, -5000); ok.equal(R.contasDeOutras(D, 'j').length, 0); ok.equal(R.podeDesfazer(D, a.id), true);
+  colhe(D, t, '2028-05-10', 10); R.fazerAcerto(D, { pessoa: 'j', data: '2028-05-11', ate: '2028-05-11' }); ok.equal(R.podeDesfazer(D, a.id), false);
+});
+test('número de recibo assinado e desfeito não é usado de novo', () => {
+  const { D, t } = base(), faz = () => { colhe(D, t, '2027-06-10', 1); return R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-10', ate: '2027-06-10' }); };
+  const a = faz(); R.desfazerAcerto(D, a.id); const b = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-10', ate: '2027-06-10' }); ok.equal(b.num, 1);
+  b.assinado = true; R.desfazerAcerto(D, b.id); ok.equal(R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-10', ate: '2027-06-10' }).num, 2);
+});

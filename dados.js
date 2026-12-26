@@ -28,7 +28,8 @@ function dadosVazios(data = hoje()) {
 // Cópia ou caderno de versão antiga: cria as listas que ainda não existiam.
 const preparar = d => { if (d && typeof d === 'object') { LISTAS.forEach(l => { d[l] ??= []; }); numerarRecibos(d); } return d; };
 // Número do recibo: segue a ordem dos acertos dentro do ano. Quem veio de versão antiga ganha o seu ao abrir.
-const proximoRecibo = (D, dia) => 1 + Math.max(0, ...D.acertos.filter(a => a?.num && String(a.data).slice(0, 4) === dia.slice(0, 4)).map(a => a.num));
+// Número de recibo assinado e depois desfeito não volta a ser usado: o papel com ele já existe.
+const proximoRecibo = (D, dia) => 1 + Math.max(0, D.config?.recibosUsados?.[dia.slice(0, 4)] || 0, ...D.acertos.filter(a => a?.num && String(a.data).slice(0, 4) === dia.slice(0, 4)).map(a => a.num));
 function numerarRecibos(D) { if (Array.isArray(D.acertos)) D.acertos.forEach(a => { if (a && typeof a.data === 'string' && !a.num) a.num = proximoRecibo(D, a.data); }); }
 const numeroRecibo = a => `${String(a.num || 0).padStart(3, '0')}/${a.data.slice(0, 4)}`;
 
@@ -125,15 +126,15 @@ function contaDaPessoa(D, pessoa, safra = D.safraAtiva, ate = '9999-12-31') {
 }
 
 // Quem paga decide o valor. Pagou menos: o resto fica para o próximo acerto. Pagou mais: entra como complemento.
-function fazerAcerto(D, { pessoa, data, ate, forma, pagar }) {
-  const c = contaDaPessoa(D, pessoa, D.safraAtiva, ate);
+function fazerAcerto(D, { pessoa, data, ate, forma, pagar, safra = D.safraAtiva }) {
+  const c = contaDaPessoa(D, pessoa, safra, ate);
   if (!c.panha.length && c.saldo <= 0) return null;
   const liquido = pagar ?? Math.max(0, c.saldo), complemento = c.saldo >= 0 ? Math.max(0, liquido - c.saldo) : 0;
   const sobra = c.saldo + complemento - liquido;   // positivo: falta pagar; negativo: vale que ainda vai descontar
-  const a = { id: novoId(), num: proximoRecibo(D, data), safra: D.safraAtiva, pessoa, data, ate, forma, bruto: c.bruto, complemento, dias: c.dias, desconto: c.desconto, liquido, sobra };
+  const a = { id: novoId(), num: proximoRecibo(D, data), safra, pessoa, data, ate, forma, bruto: c.bruto, complemento, dias: c.dias, desconto: c.desconto, liquido, sobra };
   c.panha.forEach(p => { p.acerto = a.id; });
   c.vales.forEach(v => { v.acerto = a.id; });
-  if (sobra) D.vales.push({ id: novoId(), safra: D.safraAtiva, pessoa, data: ate, valor: -sobra, tipo: 'saldo', deAcerto: a.id });
+  if (sobra) D.vales.push({ id: novoId(), safra, pessoa, data: ate, valor: -sobra, tipo: 'saldo', deAcerto: a.id });
   D.acertos.push(a);
   return a;
 }
@@ -141,10 +142,13 @@ function fazerAcerto(D, { pessoa, data, ate, forma, pagar }) {
 // Só o último acerto da pessoa pode ser desfeito, para a sobra de vale não se perder.
 function podeDesfazer(D, id) {
   const a = D.acertos.find(x => x.id === id);
+  if (D.vales.some(v => v.deAcerto === id && v.acerto)) return false;   // a sobra já entrou em outro acerto
   return !!a && D.acertos.filter(x => x.pessoa === a.pessoa && x.safra === a.safra).at(-1).id === id;
 }
 function desfazerAcerto(D, id) {
   if (!podeDesfazer(D, id)) return false;
+  const a0 = D.acertos.find(a => a.id === id), ano = a0.data.slice(0, 4);
+  if (a0.assinado) D.config.recibosUsados = { ...D.config.recibosUsados, [ano]: Math.max(a0.num, D.config.recibosUsados?.[ano] || 0) };
   D.vales = D.vales.filter(v => v.deAcerto !== id);
   [...D.panha, ...D.vales].forEach(x => { if (x.acerto === id) delete x.acerto; });
   D.acertos = D.acertos.filter(a => a.id !== id);
@@ -302,6 +306,15 @@ function resumoContas(D, safra = D.safraAtiva) {
     porSaca: base ? Math.round(custo / base) : 0, baseReal: s.prontas > 0 && resta < 0.5, categorias: Object.entries(cats).sort((a, b) => b[1] - a[1]) };
 }
 
+// ---------- O que ficou em outra safra ----------
+// Cada safra tem a sua conta, mas dívida e saca guardada não somem quando outra começa.
+const outrasSafras = D => D.safras.filter(s => !s.passada && s.id !== D.safraAtiva);
+const deOutrasSafras = D => outrasSafras(D).map(s => ({ safra: s, ...pendencias(D, s.id), sacas: Math.max(0, resumoSacas(D, s.id).guardadas) })).filter(x => x.pagar.length || x.receber.length || x.sacas);
+const contasDeOutras = (D, pessoa) => outrasSafras(D).map(s => ({ safra: s, c: contaDaPessoa(D, pessoa, s.id) })).filter(x => x.c.panha.length || x.c.saldo);
+const saldoTotal = (D, pessoa) => contaDaPessoa(D, pessoa).saldo + soma(contasDeOutras(D, pessoa), x => x.c.saldo);
+// Vale que sobrou de uma safra passa a ser descontado na de agora.
+const trazerVales = (D, pessoa, safra) => D.vales.filter(v => v.pessoa === pessoa && v.safra === safra && !v.acerto).forEach(v => { v.safra = D.safraAtiva; });
+
 // Uma linha por safra. Safra passada só tem o resumo que a pessoa escreveu.
 function compararSafras(D) {
   return D.safras.map(s => {
@@ -402,4 +415,4 @@ function dadosExemplo(data = hoje()) {
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { lerCpf, faltaNoRecibo, pagamentos, numeroRecibo, hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, precosDe, cotacaoAtual, alvoSaca, escala, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };
+if (typeof module !== 'undefined') module.exports = { deOutrasSafras, contasDeOutras, saldoTotal, trazerVales, lerCpf, faltaNoRecibo, pagamentos, numeroRecibo, hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, precosDe, cotacaoAtual, alvoSaca, escala, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };

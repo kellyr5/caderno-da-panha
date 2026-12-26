@@ -22,6 +22,10 @@ Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq ofere
 
 Toque no preço para ver o gráfico e criar o aviso. O app guarda um preço por dia útil em que foi aberto com internet; dias sem abrir ficam de fora. O aviso aparece no Início ao abrir o app, não como notificação do celular. O histórico de preços fica só no aparelho e não vai na cópia de segurança.
 
+## Quando começa outra safra
+
+Cada safra tem a sua conta. O que falta pagar ou receber e as sacas guardadas da safra anterior continuam aparecendo, com o nome dela, até serem resolvidos. O pagamento entra na conta da safra em que o serviço foi feito. Vale que sobrou pode ser descontado na safra nova.
+
 ## Recibo para a declaração
 
 O recibo traz número, nome e CPF de quem paga e de quem recebe, cidade, serviço, dias, valor por extenso, data, forma de pagamento e lugar para as duas assinaturas. O app avisa quando falta algum dado.
