@@ -109,23 +109,28 @@ async function receber() {
   if (mudou) desenhar();
 }
 
-const semUso = d => d.exemplo || !['pessoas', 'panha', 'compras', 'despesas', 'vendas', 'lotes', 'secagens', 'produtos'].some(l => d[l].length);
+const DE_USO = ['pessoas', 'panha', 'compras', 'despesas', 'vendas', 'lotes', 'secagens', 'produtos'], semUso = d => d.exemplo || !DE_USO.some(l => d[l].length);
 async function entrarNaFamilia(email, senha) {
   await autenticar('password', { email, password: senha });
   if (sinc) return sincronizar();       // só tinha vencido o login
-  const nuvemVazia = !(await (await pedir('/rest/v1/registros?select=id&limit=1')).json()).length;
-  if (nuvemVazia) {
+  const ler = async (listas, limite) => (await pedir(`/rest/v1/registros?select=lista,id,dados&apagado=is.false&lista=in.(${listas})&limit=${limite}`)).json();
+  const emBranco = !(await ler(DE_USO, 1)).length, sobras = emBranco ? await ler(['config', 'safras', 'talhoes'], 500) : [];
+  // Um aparelho com o caderno em branco pode ter entrado antes. Ele não pode tomar o lugar de um caderno com anotações.
+  const valeODaqui = emBranco && (!sobras.length || !semUso(D)), base = {};
+  if (valeODaqui) {
     // Conta não liberada também enxerga tudo vazio. Gravar a configuração tira a dúvida: sem permissão, dá erro 403 e nada muda aqui.
     const novo = D.exemplo ? dadosVazios() : D;
     await pedir('/rest/v1/registros?on_conflict=lista,id', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify([{ lista: 'config', id: 'config', dados: novo.config, apagado: false }]) });
     D = novo;
+    // A safra e o talhão de fábrica do aparelho em branco saem da nuvem no primeiro envio.
+    sobras.filter(x => x.lista === 'safras' || x.lista === 'talhoes' && x.dados.nome === 'Lavoura' && !x.dados.ha && !x.dados.pes).forEach(x => { base[`${x.lista}/${x.id}`] = ''; });
   }
   else {
     if (!semUso(D)) { await guardarAntes(); ACOES['baixar-copia'](); }
     D = { ...dadosVazios(), safras: [], talhoes: [] };
   }
-  sinc = { base: {}, cursor: null, vista: 0 };
-  if (!nuvemVazia) await receber();     // recebe antes de enviar qualquer coisa
+  sinc = { base, cursor: null, vista: 0 };
+  if (!valeODaqui) await receber();     // recebe antes de enviar qualquer coisa
   garantirMinimo(D); ui.talhao = ''; ui.precos = {}; gravar(); guardar('panha-sinc', sinc);
   await sincronizar(); desenhar();
 }
