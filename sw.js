@@ -1,6 +1,6 @@
 // Rede primeiro; sem sinal na roça, abre a cópia guardada. Só arquivos do próprio app.
-const CACHE = 'panha-v3';
-const ARQUIVOS = ['./', 'index.html', 'style.css', 'dados.js', 'app.js', 'manifest.webmanifest', 'cotacao.html', 'icones/icone.svg', 'icones/icone-192.png', 'icones/icone-512.png'];
+const CACHE = 'panha-v4';
+const ARQUIVOS = ['./', 'index.html', 'style.css', 'dados.js', 'recibo.js', 'app.js', 'manifest.webmanifest', 'cotacao.html', 'icones/icone.svg', 'icones/icone-192.png', 'icones/icone-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('panha-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

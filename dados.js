@@ -140,8 +140,12 @@ function passaDoLimite(D, { pessoa, data, tipo, valor, id }) {
   return mes + valor > limite ? limite : 0;
 }
 
-// ---------- Adubo ----------
+// ---------- Adubo e remédios ----------
+const ehRemedio = p => /^(Remédio|Defensivo)/.test(p?.tipo || '');
+const catCompra = p => ehRemedio(p) ? 'Remédios' : 'Adubo e produtos';
+const emLitro = p => p?.base === 'L';
 const totalCompra = c => Math.round(c.qtd * c.unitario) + (c.frete || 0);
+// Peso ou volume: em quilos, ou em litros quando o produto é líquido.
 const kgCompra = (D, c) => c.qtd * (D.produtos.find(p => p.id === c.produto)?.kg || 0);
 const precoKg = (D, c) => { const kg = kgCompra(D, c); return kg ? totalCompra(c) / kg : 0; };
 const pontosNPK = p => (p?.n || 0) + (p?.p || 0) + (p?.k || 0);
@@ -152,6 +156,14 @@ function estoque(D, produto) {
   const compras = D.compras.filter(c => c.produto === produto && !c.cotacao);
   const comprado = soma(compras, c => c.qtd), usado = soma(D.aplicacoes.filter(a => a.produto === produto), a => a.qtd);
   return { comprado: arred(comprado), usado: arred(usado), saldo: arred(comprado - usado), medio: comprado ? soma(compras, totalCompra) / comprado : 0 };
+}
+
+// Carência: do dia em que passou o remédio até quando a bula deixa colher.
+function carencias(D, dia = hoje()) {
+  return D.aplicacoes.flatMap(a => {
+    const p = D.produtos.find(x => x.id === a.produto), ate = p?.carencia ? somaDias(a.data, p.carencia) : '';
+    return ehRemedio(p) && ate && a.data <= dia && dia < ate ? [{ produto: p.nome, talhao: a.talhao, desde: a.data, ate }] : [];
+  }).sort((a, b) => b.ate.localeCompare(a.ate));
 }
 
 // ---------- Sacas ----------
@@ -200,7 +212,7 @@ function movimentos(D, safra = D.safraAtiva) {
   const nome = id => D.pessoas.find(p => p.id === id)?.nome || 'Panhador', m = [];
   daSafra(D, 'vales', safra).filter(valeSaiDoCaixa).forEach(v => m.push({ data: v.data, desc: `Vale de ${nome(v.pessoa)}`, cat: 'Panha', valor: -v.valor, ref: ['vale', v.id] }));
   daSafra(D, 'acertos', safra).filter(a => a.liquido).forEach(a => m.push({ data: a.data, desc: `Acerto de ${nome(a.pessoa)}`, cat: 'Panha', valor: -a.liquido, ref: ['acerto', a.id] }));
-  daSafra(D, 'compras', safra).filter(c => !c.cotacao && c.pago).forEach(c => m.push({ data: c.pagoEm || c.data, desc: D.produtos.find(p => p.id === c.produto)?.nome || 'Produto', cat: 'Adubo e produtos', valor: -totalCompra(c), ref: ['compra', c.id] }));
+  daSafra(D, 'compras', safra).filter(c => !c.cotacao && c.pago).forEach(c => m.push({ data: c.pagoEm || c.data, desc: D.produtos.find(p => p.id === c.produto)?.nome || 'Produto', cat: catCompra(D.produtos.find(p => p.id === c.produto)), valor: -totalCompra(c), ref: ['compra', c.id] }));
   daSafra(D, 'despesas', safra).filter(d => d.pago).forEach(d => m.push({ data: d.pagoEm || d.data, desc: d.desc || d.cat, cat: d.cat, valor: -d.valor, ref: ['despesa', d.id] }));
   daSafra(D, 'vendas', safra).filter(v => v.pago).forEach(v => m.push({ data: v.pagoEm || v.data, desc: `Venda de ${String(v.sacas).replace('.', ',')} sc${v.comprador ? ' para ' + v.comprador : ''}`, cat: 'Venda de café', valor: liquidoVenda(v), ref: ['venda', v.id] }));
   return m.sort((a, b) => b.data.localeCompare(a.data));
@@ -209,7 +221,7 @@ function movimentos(D, safra = D.safraAtiva) {
 function pendencias(D, safra = D.safraAtiva) {
   const pagar = [], receber = [];
   D.pessoas.forEach(p => { const s = contaDaPessoa(D, p.id, safra).saldo; if (s > 0) pagar.push({ desc: `Panha de ${p.nome}`, cat: 'Panha', valor: s, vence: '', ref: ['pessoa', p.id] }); });
-  daSafra(D, 'compras', safra).filter(c => !c.cotacao && !c.pago).forEach(c => pagar.push({ desc: D.produtos.find(p => p.id === c.produto)?.nome || 'Produto', cat: 'Adubo e produtos', valor: totalCompra(c), vence: c.vence || '', ref: ['compra', c.id] }));
+  daSafra(D, 'compras', safra).filter(c => !c.cotacao && !c.pago).forEach(c => pagar.push({ desc: D.produtos.find(p => p.id === c.produto)?.nome || 'Produto', cat: catCompra(D.produtos.find(p => p.id === c.produto)), valor: totalCompra(c), vence: c.vence || '', ref: ['compra', c.id] }));
   daSafra(D, 'despesas', safra).filter(d => !d.pago).forEach(d => pagar.push({ desc: d.desc || d.cat, cat: d.cat, valor: d.valor, vence: d.vence || '', ref: ['despesa', d.id] }));
   daSafra(D, 'vendas', safra).filter(v => !v.pago).forEach(v => receber.push({ desc: `Venda${v.comprador ? ' para ' + v.comprador : ' de café'}`, cat: 'Venda de café', valor: liquidoVenda(v), vence: v.vence || '', ref: ['venda', v.id] }));
   const ordem = (a, b) => (a.vence || '9999').localeCompare(b.vence || '9999');
@@ -245,16 +257,19 @@ function dadosExemplo(data = hoje()) {
   });
   D.vales.push({ id: novoId(), safra: s, pessoa: 'p0', data: d(-3), valor: 20000, tipo: 'dinheiro' });
   fazerAcerto(D, { pessoa: 'p1', data: d(-1), ate: d(-1), forma: 'Pix' });
-  D.produtos = [{ id: 'a0', nome: 'NPK 20-05-20', tipo: 'Adubo', un: 'saco', kg: 50, n: 20, p: 5, k: 20 }, { id: 'a1', nome: 'Ureia', tipo: 'Adubo', un: 'saco', kg: 50, n: 45, p: 0, k: 0 }];
+  D.produtos = [{ id: 'a0', nome: 'NPK 20-05-20', tipo: 'Adubo', un: 'saco', kg: 50, n: 20, p: 5, k: 20 }, { id: 'a1', nome: 'Ureia', tipo: 'Adubo', un: 'saco', kg: 50, n: 45, p: 0, k: 0 },
+    { id: 'a2', nome: 'Remédio para ferrugem', tipo: 'Remédio de folha', un: 'galão', kg: 5, base: 'L', carencia: 30 }, { id: 'a3', nome: 'Remédio para bicho-mineiro', tipo: 'Remédio de chão', un: 'kg', kg: 1, base: 'kg', carencia: 90 }];
   D.compras = [
     { id: novoId(), safra: s, data: d(-60), produto: 'a0', fornecedor: 'Cooperativa', qtd: 40, unitario: 17500, frete: 20000, pago: true, pagoEm: d(-60) },
     { id: novoId(), safra: s, data: d(-20), produto: 'a1', fornecedor: 'Agropecuária', qtd: 15, unitario: 16500, frete: 0, pago: false, vence: d(10) },
-    { id: novoId(), safra: s, data: d(-22), produto: 'a1', fornecedor: 'Cooperativa', qtd: 15, unitario: 17800, frete: 0, cotacao: true }];
-  D.aplicacoes = [{ id: novoId(), safra: s, data: d(-55), produto: 'a0', talhao: 't0', qtd: 20 }, { id: novoId(), safra: s, data: d(-54), produto: 'a0', talhao: 't1', qtd: 12 }];
+    { id: novoId(), safra: s, data: d(-22), produto: 'a1', fornecedor: 'Cooperativa', qtd: 15, unitario: 17800, frete: 0, cotacao: true },
+    { id: novoId(), safra: s, data: d(-50), produto: 'a2', fornecedor: 'Agropecuária', qtd: 2, unitario: 42000, frete: 0, pago: true, pagoEm: d(-50), forma: 'Dinheiro em mãos' },
+    { id: novoId(), safra: s, data: d(-50), produto: 'a3', fornecedor: 'Cooperativa', qtd: 6, unitario: 9000, frete: 0, pago: true, pagoEm: d(-50), forma: 'Pix' }];
+  D.aplicacoes = [{ id: novoId(), safra: s, data: d(-55), produto: 'a0', talhao: 't0', qtd: 20 }, { id: novoId(), safra: s, data: d(-54), produto: 'a0', talhao: 't1', qtd: 12 }, { id: novoId(), safra: s, data: d(-12), produto: 'a2', talhao: 't0', qtd: 1 }];
   D.lotes = [{ id: novoId(), safra: s, data: d(-1), nome: 'Lote 1', talhao: 't0', litros: 4000, sacas: 8, bebida: 'Dura', local: 'Tulha' }];
   D.vendas = [{ id: novoId(), safra: s, data: d(0), comprador: 'Cooperativa', sacas: 5, preco: 175000, funrural: 1.63, outros: 0, pago: true, pagoEm: d(0) }];
   D.despesas = [{ id: novoId(), safra: s, data: d(-4), cat: 'Combustível', desc: 'Diesel do trator', valor: 32000, pago: true, pagoEm: d(-4) }, { id: novoId(), safra: s, data: d(-6), cat: 'Ferramentas e EPI', desc: 'Panos, luvas e peneiras', valor: 54000, pago: true, pagoEm: d(-6) }];
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas };
+if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas };

@@ -107,3 +107,23 @@ test('cotação: lê o quadro do Cepea, guarda histórico e ignora o que não se
   ok.equal(h.length, 2); const c = R.cotacaoAtual({ arabica: h }, 'arabica'); ok.equal(c.varia.toFixed(2), '2.18'); ok.equal(c.desde, '2026-12-22');
   ok.equal(R.cotacaoAtual({ arabica: [q.arabica] }, 'arabica').varia, null); ok.equal(R.cotacaoAtual(null, 'arabica'), null);
 });
+test('remédio: entra em conta separada, em litros, e segura a colheita na carência', () => {
+  const { D, t } = base(), s = D.safraAtiva;
+  D.produtos.push({ id: 'r', nome: 'Remédio', tipo: 'Remédio de folha', un: 'galão', kg: 5, base: 'L', carencia: 30 });
+  D.compras.push({ id: 'c', safra: s, data: '2027-05-01', produto: 'r', qtd: 2, unitario: 40000, pago: true });
+  D.aplicacoes.push({ id: 'x', safra: s, data: '2027-06-01', produto: 'r', talhao: t, qtd: 1 });
+  ok.equal(R.precoKg(D, D.compras[0]), 8000); ok.deepEqual(R.resumoContas(D).categorias, [['Remédios', 80000]]);
+  ok.equal(R.carencias(D, '2027-05-31').length, 0); ok.equal(R.carencias(D, '2027-06-30')[0].ate, '2027-07-01'); ok.equal(R.carencias(D, '2027-07-01').length, 0);
+});
+test('valor por extenso', () => {
+  const { porExtenso: e } = require('./recibo.js');
+  ok.equal(e(100), 'um real'); ok.equal(e(150001), 'mil e quinhentos reais e um centavo'); ok.equal(e(123456), 'mil duzentos e trinta e quatro reais e cinquenta e seis centavos');
+  ok.equal(e(10000), 'cem reais'); ok.equal(e(210010), 'dois mil e cem reais e dez centavos'); ok.equal(e(0), 'zero real'); ok.equal(e(50), 'cinquenta centavos');
+});
+test('PDF do recibo aponta certo para cada parte e quebra página', () => {
+  const { pdfRecibo } = require('./recibo.js');
+  const b = Buffer.from(pdfRecibo({ nome: 'João (Zé) \\ 😀', pago: 'R$\u00a010,00', centavos: 1000, dia: '1/1/2027', forma: 'em dinheiro', somas: [], linhas: Array(80).fill(['01/01/2027', 'Baixada', '1 balaio', 'R$ 1,00', 'R$ 1,00']) })).toString('latin1');
+  ok.ok(b.startsWith('%PDF-1.4')); ok.match(b, /\/Count [23] /); ok.ok(b.includes('João \\(Zé\\) \\\\ ?'));
+  const x = +b.match(/startxref\n(\d+)/)[1]; ok.equal(b.slice(x, x + 4), 'xref');
+  [...b.slice(x).matchAll(/(\d{10}) 00000 n/g)].forEach((m, i) => ok.ok(b.slice(+m[1]).startsWith(`${i + 1} 0 obj`)));
+});

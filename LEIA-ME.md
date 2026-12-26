@@ -4,10 +4,11 @@ Aplicativo para controlar a panha de café no celular. Funciona sem internet e g
 
 ## O que cada aba faz
 
+- **Início:** preço da saca, última panha, avisos (pagamento atrasado, conta vencendo, carência de remédio) e atalhos.
 - **Panha:** escolha o dia, o talhão e se o café é do pano ou do chão. Toque em +1 ou +½ a cada medida. Toque no nome para corrigir. Diaristas têm os botões Meio e Dia.
-- **Panhadores:** cadastro, vales, acerto e recibo para enviar ou imprimir e assinar. No acerto, quem paga escreve o valor; se pagar menos, o resto fica para o próximo.
+- **Pessoal:** cadastro, vales, acerto e recibo em PDF. No acerto, quem paga escreve o valor; se pagar menos, o resto fica para o próximo.
 - **Sacas:** litros colhidos, estimativa, lotes beneficiados, vendas e produção por talhão.
-- **Adubo:** compras com quantidade, preço e frete, cotações, comparação de preços, estoque e uso por talhão.
+- **Produtos:** adubo, remédio de folha e remédio de chão. Compras com quantidade, preço e frete, cotações, comparação de preços, estoque e uso por talhão.
 - **Contas:** entradas, saídas, a pagar, a receber e custo por saca.
 - **Ajustes** (botão no alto): safra, talhões, medida, preços, cópia de segurança e planilhas.
 
@@ -31,7 +32,7 @@ O app não calcula INSS, FGTS, férias, 13º nem horas extras. Confirme esses po
 
 ## Para quem for mexer no código
 
-Sem instalação e sem dependências. As contas ficam em `dados.js` e as telas em `app.js`.
+Sem instalação e sem dependências. As contas ficam em `dados.js` o PDF em `recibo.js` e as telas em `app.js`.
 
     node --test testes.js
     python -m http.server 8347
