@@ -164,29 +164,35 @@ const CAFES = { arabica: 'arábica', conilon: 'conilon' };
 const cafe = () => CAFES[D.config.cafe] ? D.config.cafe : 'arabica';
 const cotada = () => cotacaoAtual(cotacao, cafe());
 // O quadro do Cepea abre num iframe isolado, manda o texto para cá e é fechado. O último preço fica guardado para quando faltar sinal.
-let quadro = null;
-function buscarCotacao() {
-  if (quadro || !navigator.onLine || Date.now() - (cotacao?.vista || 0) < 2 * 3600e3) return;
+// pedida: a pessoa tocou em Atualizar, então não espera as 2 horas e recebe uma resposta na tela.
+let quadro = null, pedida = false;
+function buscarCotacao(agora = false) {
+  if (agora) pedida = true;
+  if (quadro || !navigator.onLine || !agora && Date.now() - (cotacao?.vista || 0) < 2 * 3600e3) return;
   quadro = document.createElement('iframe');
   quadro.sandbox = 'allow-scripts'; quadro.src = 'cotacao.html'; quadro.hidden = true; quadro.title = 'Cotação do Cepea';
   document.body.append(quadro);
-  setTimeout(fecharQuadro, 30000);
+  const este = quadro; setTimeout(() => { if (quadro === este) semPreco(); }, 20000);
 }
 function fecharQuadro() { quadro?.remove(); quadro = null; }
+function semPreco() { fecharQuadro(); if (pedida) { pedida = false; desenhar(); avisar('O Cepea não respondeu. Tente de novo daqui a pouco.'); } }
 addEventListener('message', e => {
   if (!quadro || e.source !== quadro.contentWindow) return;
-  const novo = lerQuadro(e.data?.quadroCepea); fecharQuadro();
-  if (!Object.keys(novo).length) return;
+  const novo = lerQuadro(e.data?.quadroCepea), antes = cotada();
+  if (!Object.keys(novo).length) return semPreco();
+  fecharQuadro();
   const c = { ...cotacao, vista: Date.now() };
   for (const k in novo) c[k] = juntarCotacao(c[k], novo[k]);
   cotacao = c;
   try { localStorage.setItem('panha-cotacao', JSON.stringify(c)); } catch { /* sem espaço: vale só até fechar */ }
-  desenhar();
+  const c1 = cotada(), pediu = pedida; pedida = false; desenhar();
+  if (pediu && c1) avisar(antes && antes.data === c1.data && antes.valor === c1.valor ? `Já é o último preço publicado, de ${data(c1.data)}.` : `Preço atualizado: ${real(c1.valor)}.`);
 });
+const botaoPreco = () => `<button type="button" class="botao pequeno atualiza" data-acao="atualizar-preco" ${pedida ? 'disabled' : ''}>${pedida ? 'Buscando…' : 'Atualizar'}</button>`;
 function faixaCotacao(sacas = 0) {
   const c = cotada(); if (!c) return '';
   const v = c.varia === null ? '' : Math.abs(c.varia) < 0.05 ? `igual a ${data(c.desde)}` : `${c.varia > 0 ? '▲ subiu' : '▼ caiu'} ${num(Math.abs(c.varia), 1)}% desde ${data(c.desde)}`;
-  return `<section class="cotacao" aria-label="Cotação do café"><a class="abre-preco" href="#preco"><span>Saca do ${CAFES[cafe()]}</span><b class="preco-saca num">${real(c.valor)}</b><small>Ver gráfico e aviso</small></a>
+  return `<section class="cotacao" aria-label="Cotação do café"><a class="abre-preco" href="#preco"><span>Saca do ${CAFES[cafe()]}</span><b class="preco-saca num">${real(c.valor)}</b><small>Ver gráfico e aviso</small></a>${botaoPreco()}
     <p class="de-onde">${v ? `<b class="${c.varia > 0.05 ? 'entra' : c.varia < -0.05 ? 'deve' : ''}">${v}</b>` : ''}<span>${c.data < somaDias(hoje(), -6) ? 'Preço antigo, de' : 'Preço de'} ${data(c.data)}</span><a href="https://www.cepea.org.br/br/indicador/cafe.aspx" target="_blank" rel="noopener">Fonte: Cepea/Esalq</a></p>
     ${sacas > 0 ? `<p class="vale-hoje">${sacas === 1 ? 'A saca guardada vale' : `As ${sc(sacas)} guardadas valem`} perto de <b class="num">${real(Math.round(sacas * c.valor))}</b>, antes dos descontos.</p>` : ''}</section>`;
 }
@@ -223,8 +229,8 @@ $('#tela').addEventListener('keydown', e => { const p = { ArrowLeft: -1, ArrowRi
 function telaPreco() {
   const c = cotada(), a = alvoSaca(D, cotacao, cafe()), l = noPeriodo(), todos = precosDe(cotacao, cafe()), v = l.map(x => x.valor); noGrafico = -1;
   $('#topo').innerHTML = topo('Preço da saca', c ? `<p class="valor-topo num">${real(c.valor)}</p><p class="topo-frase">${maiuscula(CAFES[cafe()])}, preço de ${data(c.data)}</p>` : '', '#inicio');
-  if (!c) return `${recados()}${vazio(navigator.onLine ? 'Buscando o preço no Cepea. Ele aparece aqui em instantes.' : 'Sem internet. O preço aparece quando o sinal voltar.')}`;
-  return `${recados()}${parte('Aviso de preço', bot('alvo', a ? 'Mudar' : 'Criar aviso'))}
+  if (!c) return `${recados()}${vazio(navigator.onLine ? 'Ainda sem preço. Toque em Atualizar para buscar no Cepea.' : 'Sem internet. O preço aparece quando o sinal voltar.')}<div class="botoes solto">${botaoPreco()}</div>`;
+  return `${recados()}<div class="botoes solto">${botaoPreco()}</div>${parte('Aviso de preço', bot('alvo', a ? 'Mudar' : 'Criar aviso'))}
     <div class="vazio"><p>${!a ? 'Escreva por quanto você quer vender. Quando a saca chegar nesse preço, o app avisa no Início.' : a.chegou ? `<b class="entra">Chegou no seu preço de ${real(a.valor)}.</b>` : `Seu preço é <b class="num">${real(a.valor)}</b>. Faltam <b class="num">${real(a.falta)}</b>.`}</p></div>
     ${parte('Como o preço andou')}<div class="caixa-g"><div class="par" role="group" aria-label="Período">${PERIODOS.map(([n, r]) => `<button type="button" data-acao="periodo" data-id="${n}" aria-pressed="${ui.periodo === n}">${r}</button>`).join('')}</div>
     ${l.length > 1 ? `<p id="lido"><b class="num">${real(l.at(-1).valor)}</b> em ${data(l.at(-1).data)}</p>${grafico(l, a)}<p class="extremos">Menor <b class="num">${real(Math.min(...v))}</b>, maior <b class="num">${real(Math.max(...v))}</b></p>` : `<p class="sem-g">O gráfico aparece com pelo menos dois preços no período. ${todos.length > 1 ? 'Escolha um período maior.' : 'O app guarda um preço novo a cada dia útil em que for aberto com internet.'}</p>`}</div>
@@ -503,6 +509,10 @@ const ACOES = {
   dia(id) { const d = somaDias(ui.data, +id); if (d <= hoje()) { ui.data = d; desenhar(); } },
   'ir-dia'(d) { ui.data = d; location.hash = '#panha'; },
   tipo(t) { ui.tipo = t; desenhar(); },
+  'atualizar-preco'() {
+    if (!navigator.onLine) return avisar('Sem internet agora. O preço fica o último que chegou.');
+    buscarCotacao(true); desenhar();
+  },
   periodo(n) { ui.periodo = +n; desenhar(); },
   alvo() {
     const a = alvoSaca(D, cotacao, cafe()), c = cotada();
