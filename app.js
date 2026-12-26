@@ -42,7 +42,7 @@ function avisar(txt, desfazer) {
 }
 
 // ---------- Como as coisas são escritas ----------
-const real = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const real = c => ((c || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const num = (n, casas = 2) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: casas });
 const semMoeda = c => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, useGrouping: false });
 const comoData = d => { const [a, m, x] = d.split('-').map(Number); return new Date(a, m - 1, x); };

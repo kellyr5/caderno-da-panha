@@ -208,3 +208,4 @@ h1,h2{text-wrap:balance}
 .regras{display:grid;gap:8px;list-style:disc;padding-left:20px}
 .marca-ass{display:flex;align-items:center;gap:12px;min-height:48px;font-weight:600}
 .marca-ass input{width:24px;height:24px;flex:none;accent-color:var(--bom)}
+@media (max-width:360px){.caminho li{padding-left:7px;padding-right:4px}.caminho span{font-size:.8rem;overflow-wrap:normal}}
