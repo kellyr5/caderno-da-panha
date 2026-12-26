@@ -20,9 +20,9 @@ Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq ofere
 
 Escolha a cidade em Ajustes. Só a cidade vai para o [Open-Meteo](https://open-meteo.com/), serviço grátis para uso não comercial. O app busca de novo a cada 3 horas.
 
-## Ligar a nuvem da família
+## Ligar a nuvem da família (opcional)
 
-Faça uma vez só. Quem tem conta vê e muda tudo, inclusive os valores pagos.
+Só é preciso se mais de um celular for anotar. Desligada, ela nem aparece no app. Faça uma vez só. Quem tem conta vê e muda tudo, inclusive os valores pagos.
 
 1. Em [supabase.com](https://supabase.com/), crie um projeto novo só para a lavoura. Não use o de outro aplicativo.
 2. Em Authentication, na parte de provedores de login, desligue "Allow new users to sign up".
