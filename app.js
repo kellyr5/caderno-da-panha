@@ -361,23 +361,23 @@ function telaGente() {
 }
 function telaPessoa(id) {
   const p = pessoa(id); if (!p) { location.hash = '#gente'; return ''; }
-  const c = contaDaPessoa(D, id), outras = contasDeOutras(D, id), geral = saldoTotal(D, id), tudo = daSafra(D, 'panha').filter(x => x.pessoa === id), tot = totalPanha(tudo), diasT = new Set(tudo.map(x => x.data)).size;
-  $('#topo').innerHTML = topo(p.nome, `<p class="valor-topo num">${real(geral)}</p><p class="topo-frase">${geral < 0 ? 'adiantado além do que ganhou' : outras.length ? 'a receber, contando outra safra' : 'a receber no próximo acerto'}</p>
+  const c = contaDaPessoa(D, id), outras = contasDeOutras(D, id), semanas = semanasAbertas(D, id).reverse(), geral = saldoTotal(D, id), tudo = daSafra(D, 'panha').filter(x => x.pessoa === id), tot = totalPanha(tudo), diasT = new Set(tudo.map(x => x.data)).size;
+  $('#topo').innerHTML = topo(p.nome, `<p class="valor-topo num">${real(geral)}</p><p class="topo-frase">${geral < 0 ? 'adiantado além do que ganhou' : outras.length ? 'a receber, contando outra safra' : semanas.length > 1 ? `a receber, em ${semanas.length} semanas` : 'a receber no próximo acerto'}</p>
     <dl class="topo-dl"><dt>Na safra</dt><dd class="num">${medida(tot.medidas)}${tot.diarias ? ` e ${num(tot.diarias)} diárias` : ''}</dd><dt>Ganhou</dt><dd class="num">${real(tot.valor)}</dd>${diasT && tot.medidas ? `<dt>Média por dia</dt><dd class="num">${medida(arred(tot.medidas / Math.max(1, new Set(tudo.filter(ehMedida).map(x => x.data)).size), 1))}</dd>` : ''}</dl>`, '#gente');
-  const dias = [...new Set(c.panha.map(x => x.data))].sort().reverse(), acertos = daSafra(D, 'acertos').filter(a => a.pessoa === id).reverse();
+  const acertos = daSafra(D, 'acertos').filter(a => a.pessoa === id).reverse();
   return `${acertoAtrasado(D, id) ? '<div class="recado"><span>Há serviço do mês passado sem pagar. O prazo é o quinto dia útil do mês seguinte.</span></div>' : ''}
     <div class="botoes solto">${bot('acerto', 'Fazer acerto', id, 'cheio')}${bot('vale', 'Dar vale', id, '')}${bot('pessoa', 'Editar cadastro', id, '')}${pagamentos(D, '', id).length ? `<a class="botao" href="#recibos/${h(id)}">Recibos</a>` : ''}${p.fone ? `<a class="botao" href="tel:${h(p.fone.replace(/[^\d+]/g, ''))}">Ligar</a>` : ''}</div>
     ${outras.map(({ safra: s, c: o }) => parte(`Ficou da ${s.nome}`) + `<ul class="linhas"><li><span class="abre lado"><span><strong>${o.saldo < 0 ? 'Vale a descontar' : 'Falta pagar'}</strong>${o.dias ? `<small>${o.dias} ${o.dias === 1 ? 'dia' : 'dias'} de serviço</small>` : ''}</span><span class="num ${o.saldo < 0 ? 'deve' : ''}">${real(Math.abs(o.saldo))}</span></span>${o.panha.length || o.saldo > 0 ? bot('acerto', 'Acertar', `${id}|${s.id}`) : bot('trazer-vale', 'Descontar agora', `${id}|${s.id}`)}</li></ul>`).join('')}
-    ${parte('Serviço em aberto')}${dias.length ? `<ul class="linhas">${dias.map(d => { const x = c.panha.filter(y => y.data === d); return `<li>${linha('ir-dia', d, dataLonga(d), x.map(y => `${y.tipo === 'diaria' ? num(y.qtd) + ' diária' : medida(y.qtd) + ' a ' + real(y.preco)}, ${talhao(y.talhao)?.nome || ''}`).join('; '), real(soma(x, valorPanha)))}</li>`; }).join('')}</ul>` : vazio(acertos.length ? 'Nenhum serviço novo depois do último acerto.' : 'Nenhum serviço anotado ainda.')}
+    ${semanas.length ? semanas.map(s => parte(`Semana de ${data(s.de)} a ${data(s.ate)}`, bot('acerto', 'Acertar', `${id}|${D.safraAtiva}|${s.de}`), `${real(s.bruto)} de serviço`) + `<ul class="linhas">${[...new Set(s.panha.map(x => x.data))].sort().reverse().map(d => { const x = c.panha.filter(y => y.data === d); return `<li>${linha('ir-dia', d, dataLonga(d), x.map(y => `${y.tipo === 'diaria' ? num(y.qtd) + ' diária' : medida(y.qtd) + ' a ' + real(y.preco)}, ${talhao(y.talhao)?.nome || ''}`).join('; '), real(soma(x, valorPanha)))}</li>`; }).join('')}</ul>`).join('') : parte('Serviço em aberto') + vazio(acertos.length ? 'Nenhum serviço novo depois do último acerto.' : 'Nenhum serviço anotado ainda.')}
     ${c.vales.some(v => v.valor < 0) ? parte('Ficou do acerto anterior') + `<ul class="linhas">${c.vales.filter(v => v.valor < 0).map(v => `<li><span class="abre lado"><span><strong>Falta pagar</strong><small>${data(v.data)}</small></span><span class="num">${real(-v.valor)}</span></span></li>`).join('')}</ul>` : ''}
     ${c.vales.some(v => v.valor > 0) ? parte('Vales a descontar') + `<ul class="linhas">${c.vales.filter(v => v.valor > 0).map(v => `<li>${linha('editar-vale', v.id, VALES[v.tipo], [data(v.data), v.tipo === 'dinheiro' && v.forma].filter(Boolean).join(', '), '− ' + real(v.valor), 'deve')}</li>`).join('')}</ul>` : ''}
-    ${acertos.length ? parte('Acertos feitos') + `<ul class="linhas">${acertos.map(a => `<li>${linha('recibo', a.id, data(a.data), `Serviço até ${data(a.ate)}${a.forma ? ', ' + a.forma : ''}`, real(a.liquido))}</li>`).join('')}</ul>` : ''}`;
+    ${acertos.length ? parte('Acertos feitos') + `<ul class="linhas">${acertos.map(a => `<li>${linha('recibo', a.id, data(a.data), `${a.de ? `Semana de ${data(a.de)} a` : 'Serviço até'} ${data(a.ate)}${a.forma ? ', ' + a.forma : ''}`, real(a.liquido))}</li>`).join('')}</ul>` : ''}`;
 }
 
 // ---------- Tela: Recibos ----------
 const anosPagos = () => [...new Set([...pagamentos(D).map(x => x.data.slice(0, 4)), hoje().slice(0, 4)])].sort().reverse();
 const anoRecibos = () => { const a = anosPagos(); return a.includes(ui.ano) ? ui.ano : a.find(x => pagamentos(D, x).length) || a[0]; };
-const linhaPago = x => `<li>${linha(x.tipo === 'vale' ? 'recibo-vale' : 'recibo', x.id, `${data(x.data)}, ${x.tipo === 'vale' ? 'adiantamento' : 'recibo ' + x.num}`, [x.forma, x.assinado ? 'assinado' : 'falta assinar'].filter(Boolean).join(', '), real(x.valor))}</li>`;
+const linhaPago = x => `<li>${linha(x.tipo === 'vale' ? 'recibo-vale' : 'recibo', x.id, `${data(x.data)}, ${x.tipo === 'vale' ? 'adiantamento' : 'recibo ' + x.num}`, [x.de && `semana de ${data(x.de)} a ${data(x.ate)}`, x.forma, x.assinado ? 'assinado' : 'falta assinar'].filter(Boolean).join(', '), real(x.valor))}</li>`;
 function telaRecibos(id) {
   const ano = anoRecibos(), p = id && pessoa(id), l = pagamentos(D, ano, id), total = soma(l, x => x.valor), semAss = l.filter(x => !x.assinado).length;
   if (id && !p) { location.hash = '#recibos'; return ''; }
@@ -594,21 +594,21 @@ const ACOES = {
     if (!v.assinado) return ACOES.vale('', null, v);
     abrirForm({ titulo: 'Mudar vale já assinado?', texto: `${pessoa(v.pessoa).nome} já assinou o recibo deste vale, de ${real(v.valor)}. Se mudar ou apagar, o caderno deixa de bater com o papel.`, salvar: 'Mudar mesmo assim', aoSalvar: () => ACOES.vale('', null, v) });
   },
-  // Sem dizer a safra, abre a de agora; se nela não há nada, a que ficou em aberto.
+  // Sem dizer a safra, abre a de agora; se nela não há nada, a que ficou em aberto. Cada acerto fecha uma semana e gera o recibo dela.
   acerto(chave) {
-    const [id, qual] = chave.split('|'), p = pessoa(id), nada = c => !c.panha.length && c.saldo <= 0, abertas = contasDeOutras(D, id).filter(x => !nada(x.c));
-    const safra = qual || (nada(contaDaPessoa(D, id)) && abertas[0]?.safra.id) || D.safraAtiva, conta = ate => contaDaPessoa(D, id, safra, ate);
+    const [id, qual, qualSem] = chave.split('|'), p = pessoa(id), nada = c => !c.panha.length && c.saldo <= 0, abertas = contasDeOutras(D, id).filter(x => !nada(x.c));
+    const safra = qual || (nada(contaDaPessoa(D, id)) && abertas[0]?.safra.id) || D.safraAtiva, semanas = semanasAbertas(D, id, safra), conta = v => contaDaSemana(D, { pessoa: id, safra, de: v.semana, data: v.data });
     const deQual = safra !== D.safraAtiva || abertas.length ? `Serviço da ${D.safras.find(s => s.id === safra).nome}.` : '';
-    if (nada(conta())) return avisar(`${p.nome} não tem serviço em aberto.`);
+    if (nada(contaDaPessoa(D, id, safra))) return avisar(`${p.nome} não tem serviço em aberto.`);
     abrirForm({ titulo: `Acerto com ${p.nome}`, texto: [deQual, p.pix && `Pix: ${p.pix}`].filter(Boolean).join(' '), salvar: 'Fechar acerto',
-      campos: [{ n: 'pagar', rot: 'Quanto vai pagar', tipo: 'dinheiro' }, { n: 'ate', rot: 'Serviço até', tipo: 'data', val: hoje(), meio: true }, { n: 'data', rot: 'Pago em', tipo: 'data', val: hoje(), meio: true }, campoForma('', { rot: 'Como vai pagar' })],
-      checar: v => { if (!v.ate) return {}; const c = conta(v.ate); return nada(c) ? { ate: 'Não há serviço em aberto até esse dia.' } : c.saldo > 0 && !v.pagar ? { pagar: 'Escreva o valor que vai pagar.' } : {}; },
-      resumo: v => { if (!v.ate) return ''; const c = conta(v.ate), t = totalPanha(c.panha), antes = -soma(c.vales.filter(x => x.valor < 0), x => x.valor), vales = c.desconto + antes, dif = v.pagar - c.saldo;
+      campos: [...(semanas.length ? [{ n: 'semana', rot: 'Semana', tipo: 'select', val: qualSem || semanas[0].de, op: semanas.map(s => [s.de, `${data(s.de)} a ${data(s.ate)}, ${real(s.bruto)}`]), ...(semanas.length > 1 && { dica: `São ${semanas.length} semanas em aberto. Cada uma tem o seu recibo.` }) }] : []), { n: 'pagar', rot: 'Quanto vai pagar', tipo: 'dinheiro' }, { n: 'data', rot: 'Pago em', tipo: 'data', val: hoje(), meio: true }, campoForma('', { rot: 'Como vai pagar', meio: true })],
+      checar: v => { if (!v.data) return {}; const c = conta(v), dia1 = c.panha.map(x => x.data).sort()[0]; return dia1 > v.data ? { data: 'O pagamento não pode ser antes do serviço. Para adiantar, dê um vale.' } : nada(c) ? { data: 'Não há nada em aberto até esse dia.' } : c.saldo > 0 && !v.pagar ? { pagar: 'Escreva o valor que vai pagar.' } : {}; },
+      resumo: v => { if (!v.data) return ''; const c = conta(v), t = totalPanha(c.panha), antes = -soma(c.vales.filter(x => x.valor < 0), x => x.valor), vales = c.desconto + antes, dif = v.pagar - c.saldo;
         return (c.panha.length ? linhaRes([t.medidas && medida(t.medidas), t.diarias && num(t.diarias) + ' diárias'].filter(Boolean).join(' e ') + ` em ${c.dias} ${c.dias === 1 ? 'dia' : 'dias'}`, real(c.bruto)) : '') + (antes ? linhaRes('Ficou do acerto anterior', real(antes)) : '') + (vales ? linhaRes('Vales', '− ' + real(vales)) : '')
           + linhaRes('Pela conta dá', real(Math.max(0, c.saldo)), 'total')
           + (c.saldo < 0 ? linhaRes('Vale que fica para o próximo', real(v.pagar - c.saldo)) : v.pagar && dif < 0 ? linhaRes('Falta pagar no próximo acerto', real(-dif)) : dif > 0 ? linhaRes('Pago a mais', real(dif)) : '')
           + (c.falta > Math.max(0, dif) ? alerta(`Para empregado, a lei garante ao menos ${real(minimoPorDia(D))} por dia de serviço. A produção ficou ${real(c.falta)} abaixo.`) : ''); },
-      aoSalvar: v => { let a; lembrarForma(v.forma); mudar(() => { a = fazerAcerto(D, { pessoa: id, ...v, safra }); }, `Acerto de ${real(v.pagar)} fechado`); ACOES.recibo(a.id); } });
+      aoSalvar: v => { let a; lembrarForma(v.forma); mudar(() => { a = fazerAcerto(D, { pessoa: id, data: v.data, ate: v.data, forma: v.forma, pagar: v.pagar, de: v.semana, safra }); }, `Acerto de ${real(v.pagar)} fechado`); ACOES.recibo(a.id); } });
   },
   'trazer-vale'(chave) { const [id, s] = chave.split('|'); mudar(() => trazerVales(D, id, s), 'O vale será descontado nesta safra'); },
   'venda-outra'(safra) { ACOES.venda('', null, safra); },
@@ -813,8 +813,8 @@ function contaRecibo(a) {
 }
 const sobraRecibo = a => a.sobra > 0 ? `Falta pagar no próximo acerto: ${real(a.sobra)}` : a.sobra < 0 ? `Vale que fica para o próximo acerto: ${real(-a.sobra)}` : '';
 function textoRecibo(a, p) {
-  const { x, t, vales, antes } = contaRecibo(a), de = x.map(y => y.data).sort()[0];
-  return [`Recibo ${numeroRecibo(a)}${D.config.fazenda ? ', ' + D.config.fazenda : ''}`, `Panhador: ${p.nome}`, de && `Serviço de ${data(de)} a ${data(a.ate)} (${a.dias} ${a.dias === 1 ? 'dia' : 'dias'})`, '',
+  const { x, t, vales, antes } = contaRecibo(a), de = a.de || x.map(y => y.data).sort()[0];
+  return [`Recibo ${numeroRecibo(a)}${D.config.fazenda ? ', ' + D.config.fazenda : ''}`, `Panhador: ${p.nome}`, de && `${a.de ? 'Semana' : 'Serviço'} de ${data(de)} a ${data(a.ate)} (${a.dias} ${a.dias === 1 ? 'dia' : 'dias'})`, '',
     t.medidas && `${medida(t.medidas)}: ${real(soma(x.filter(ehMedida), valorPanha))}`, t.diarias && `${num(t.diarias)} ${t.diarias === 1 ? 'diária' : 'diárias'}: ${real(soma(x.filter(y => !ehMedida(y)), valorPanha))}`, antes && `Ficou do acerto anterior: ${real(antes)}`, vales.length && `Vales descontados: − ${real(soma(vales, v => v.valor))}`, a.complemento && `Complemento: ${real(a.complemento)}`,
     `Valor pago: ${real(a.liquido)}`, sobraRecibo(a) || null, '', `Pago em ${data(a.data)}, ${a.forma}`].filter(l => l || l === '').join('\n');
 }
@@ -822,7 +822,7 @@ const comoPagou = f => ({ 'Dinheiro em mãos': 'em dinheiro, em mãos', Dinheiro
 function dadosRecibo(a, p) {
   const { x, vales, antes } = contaRecibo(a), cheia = d => comoData(d).toLocaleDateString('pt-BR'), dias = x.map(y => y.data).sort(), adiantado = soma(vales.filter(v => v.tipo === 'dinheiro'), v => v.valor);
   return { ...partesRecibo(p), num: numeroRecibo(a), adiantado: adiantado ? `Também já tinha recebido ${real(adiantado)} em adiantamentos, nos dias descritos acima.` : '', pago: real(a.liquido), centavos: a.liquido, dia: cheia(a.data), forma: comoPagou(a.forma), sobra: sobraRecibo(a),
-    periodo: dias.length ? `Serviço de ${cheia(dias[0])} a ${cheia(a.ate)}, ${a.dias} ${a.dias === 1 ? 'dia' : 'dias'}` : '',
+    periodo: dias.length ? `${a.de ? 'Semana' : 'Serviço'} de ${cheia(a.de || dias[0])} a ${cheia(a.ate)}, ${a.dias} ${a.dias === 1 ? 'dia' : 'dias'}` : '',
     linhas: [...x].sort((m, n) => m.data.localeCompare(n.data)).map(y => [cheia(y.data), talhao(y.talhao)?.nome || '', y.tipo === 'diaria' ? `${num(y.qtd)} diária` : medida(y.qtd), real(y.preco), real(valorPanha(y))]),
     somas: [a.bruto && ['Produção e diárias', real(a.bruto)], antes && ['Ficou do acerto anterior', real(antes)], ...vales.map(v => [`${VALES[v.tipo]}, ${cheia(v.data)}`, '- ' + real(v.valor)]), a.complemento && ['Complemento', real(a.complemento)]].filter(Boolean) };
 }

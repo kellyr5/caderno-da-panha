@@ -45,7 +45,7 @@ const faltaNoRecibo = (D, p) => [...faltaProdutor(D), !lerCpf(p?.cpf) && `o CPF 
 // Tudo que saiu para os panhadores, pela data do pagamento, de qualquer safra. O imposto de renda conta por ano.
 function pagamentos(D, ano, pessoa) {
   const serve = x => (!ano || x.data.slice(0, 4) === String(ano)) && (!pessoa || x.pessoa === pessoa);
-  return [...D.acertos.filter(a => a.liquido > 0 && serve(a)).map(a => ({ tipo: 'acerto', id: a.id, data: a.data, pessoa: a.pessoa, valor: a.liquido, forma: a.forma || '', num: numeroRecibo(a), assinado: !!a.assinado })),
+  return [...D.acertos.filter(a => a.liquido > 0 && serve(a)).map(a => ({ tipo: 'acerto', id: a.id, data: a.data, pessoa: a.pessoa, valor: a.liquido, forma: a.forma || '', num: numeroRecibo(a), de: a.de, ate: a.ate, assinado: !!a.assinado })),
     ...D.vales.filter(v => valeSaiDoCaixa(v) && v.valor > 0 && serve(v)).map(v => ({ tipo: 'vale', id: v.id, data: v.data, pessoa: v.pessoa, valor: v.valor, forma: v.forma || '', num: '', assinado: !!v.assinado }))]
     .sort((a, b) => a.data.localeCompare(b.data) || (a.id < b.id ? -1 : 1));
 }
@@ -116,22 +116,37 @@ function tirarPanha(D, { data, pessoa, talhao, tipo }) {
 const minimoPorDia = D => Math.round(D.config.salarioMinimo / 26);
 const valeSaiDoCaixa = v => v.tipo === 'dinheiro';
 
-function contaDaPessoa(D, pessoa, safra = D.safraAtiva, ate = '9999-12-31') {
-  const panha = D.panha.filter(p => p.pessoa === pessoa && p.safra === safra && !p.acerto && p.data <= ate);
-  const vales = D.vales.filter(v => v.pessoa === pessoa && v.safra === safra && !v.acerto && v.data <= ate);
+function contaDaPessoa(D, pessoa, safra = D.safraAtiva, ate = '9999-12-31', de = '', valesAte = ate) {
+  const panha = D.panha.filter(p => p.pessoa === pessoa && p.safra === safra && !p.acerto && p.data >= de && p.data <= ate);
+  const vales = D.vales.filter(v => v.pessoa === pessoa && v.safra === safra && !v.acerto && v.data <= valesAte);
   const bruto = soma(panha, valorPanha), desconto = soma(vales, v => v.valor);
   const dias = new Set(panha.map(p => p.data)).size;
   const falta = panha.length ? Math.max(0, dias * minimoPorDia(D) - bruto) : 0;
   return { panha, vales, bruto, desconto, dias, falta, saldo: bruto - desconto };
 }
 
+// Um recibo por semana, de segunda a domingo.
+const inicioSemana = data => { const [a, m, d] = data.split('-').map(Number); return somaDias(data, -((new Date(a, m - 1, d).getDay() + 6) % 7)); };
+function semanasAbertas(D, pessoa, safra = D.safraAtiva) {
+  const panha = contaDaPessoa(D, pessoa, safra).panha;
+  return [...new Set(panha.map(p => inicioSemana(p.data)))].sort().map(de => { const x = panha.filter(p => inicioSemana(p.data) === de); return { de, ate: somaDias(de, 6), panha: x, bruto: soma(x, valorPanha) }; });
+}
+// Cada semana desconta os vales dela. A última em aberto leva também os vales dados depois, até o dia do pagamento.
+function contaDaSemana(D, { pessoa, safra = D.safraAtiva, de, data }) {
+  if (!de) return { ...contaDaPessoa(D, pessoa, safra, data), ate: data };
+  const fim = somaDias(de, 6), depois = contaDaPessoa(D, pessoa, safra).panha.some(p => p.data > fim);
+  const c = contaDaPessoa(D, pessoa, safra, fim, de, depois || data < fim ? fim : data), ult = c.panha.map(p => p.data).sort().at(-1) || de, visto = data > ult ? data : ult;
+  return { ...c, ate: visto < fim ? visto : fim };
+}
+
 // Quem paga decide o valor. Pagou menos: o resto fica para o próximo acerto. Pagou mais: entra como complemento.
-function fazerAcerto(D, { pessoa, data, ate, forma, pagar, safra = D.safraAtiva }) {
-  const c = contaDaPessoa(D, pessoa, safra, ate);
+function fazerAcerto(D, { pessoa, data, ate, forma, pagar, de, safra = D.safraAtiva }) {
+  const c = de ? contaDaSemana(D, { pessoa, safra, de, data }) : contaDaPessoa(D, pessoa, safra, ate);
+  if (de) ate = c.ate;
   if (!c.panha.length && c.saldo <= 0) return null;
   const liquido = pagar ?? Math.max(0, c.saldo), complemento = c.saldo >= 0 ? Math.max(0, liquido - c.saldo) : 0;
   const sobra = c.saldo + complemento - liquido;   // positivo: falta pagar; negativo: vale que ainda vai descontar
-  const a = { id: novoId(), num: proximoRecibo(D, data), safra, pessoa, data, ate, forma, bruto: c.bruto, complemento, dias: c.dias, desconto: c.desconto, liquido, sobra };
+  const a = { id: novoId(), num: proximoRecibo(D, data), safra, pessoa, data, ...(de && { de }), ate, forma, bruto: c.bruto, complemento, dias: c.dias, desconto: c.desconto, liquido, sobra };
   c.panha.forEach(p => { p.acerto = a.id; });
   c.vales.forEach(v => { v.acerto = a.id; });
   if (sobra) D.vales.push({ id: novoId(), safra, pessoa, data: ate, valor: -sobra, tipo: 'saldo', deAcerto: a.id });
@@ -415,4 +430,4 @@ function dadosExemplo(data = hoje()) {
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { deOutrasSafras, contasDeOutras, saldoTotal, trazerVales, lerCpf, faltaNoRecibo, pagamentos, numeroRecibo, hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, precosDe, cotacaoAtual, alvoSaca, escala, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };
+if (typeof module !== 'undefined') module.exports = { inicioSemana, semanasAbertas, contaDaSemana, deOutrasSafras, contasDeOutras, saldoTotal, trazerVales, lerCpf, faltaNoRecibo, pagamentos, numeroRecibo, hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, precosDe, cotacaoAtual, alvoSaca, escala, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };

@@ -217,3 +217,19 @@ test('número de recibo assinado e desfeito não é usado de novo', () => {
   const a = faz(); R.desfazerAcerto(D, a.id); const b = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-10', ate: '2027-06-10' }); ok.equal(b.num, 1);
   b.assinado = true; R.desfazerAcerto(D, b.id); ok.equal(R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-10', ate: '2027-06-10' }).num, 2);
 });
+test('um recibo por semana, de segunda a domingo, cada uma com os seus vales', () => {
+  ok.deepEqual(['2027-06-14', '2027-06-20', '2027-06-21', '2027-01-01'].map(R.inicioSemana), ['2027-06-14', '2027-06-14', '2027-06-21', '2026-12-28']);
+  const { D, t } = base(), vale = (id, data, valor) => D.vales.push({ id, safra: D.safraAtiva, pessoa: 'j', data, valor, tipo: 'dinheiro' });
+  colhe(D, t, '2027-06-14', 5); colhe(D, t, '2027-06-20', 5); colhe(D, t, '2027-06-21', 4); vale('a', '2027-06-16', 1000); vale('b', '2027-06-23', 2000); vale('c', '2027-06-29', 500);
+  ok.deepEqual(R.semanasAbertas(D, 'j').map(s => [s.de, s.ate, s.bruto]), [['2027-06-14', '2027-06-20', 30000], ['2027-06-21', '2027-06-27', 12000]]);
+  const x = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-30', de: '2027-06-14' }); ok.deepEqual([x.bruto, x.desconto, x.liquido, x.dias, x.de, x.ate], [30000, 1000, 29000, 2, '2027-06-14', '2027-06-20']);
+  const y = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-30', de: '2027-06-21' }); ok.deepEqual([y.bruto, y.desconto, y.liquido, y.num], [12000, 2500, 9500, x.num + 1]);
+  ok.equal(R.saldoTotal(D, 'j'), 0); ok.equal(R.semanasAbertas(D, 'j').length, 0);
+});
+test('semana ainda correndo: o que vier depois fica para outro recibo, e a sobra passa adiante', () => {
+  const { D, t } = base(); colhe(D, t, '2027-06-14', 5);
+  const x = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-16', de: '2027-06-14', pagar: 10000 }); ok.equal(x.ate, '2027-06-16'); ok.equal(x.sobra, 5000);
+  colhe(D, t, '2027-06-18', 1); const c = R.contaDaSemana(D, { pessoa: 'j', de: '2027-06-14', data: '2027-06-19' }); ok.deepEqual([c.bruto, c.saldo, c.ate], [3000, 8000, '2027-06-19']);
+  R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-19', de: '2027-06-14', pagar: 7000 }); ok.equal(R.saldoTotal(D, 'j'), 1000);
+  ok.equal(R.contaDaSemana(D, { pessoa: 'j', de: undefined, data: '2027-06-22' }).saldo, 1000);
+});
