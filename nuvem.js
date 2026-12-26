@@ -5,18 +5,41 @@ const NUVEM = !!(CONFIG.supabaseUrl && CONFIG.supabaseKey), BASE_URL = CONFIG.su
 const espelho = new Promise((ok, erro) => { const r = indexedDB.open('panha', 1); r.onupgradeneeded = () => r.result.createObjectStore('copia'); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
 espelho.catch(() => {});
 let espelharDepois;
+const naCopia = async (modo, fazer) => { const t = (await espelho).transaction('copia', modo), r = fazer(t.objectStore('copia')); return new Promise((ok, erro) => { t.oncomplete = () => ok(r?.result); t.onerror = t.onabort = () => erro(t.error); }); };
+// 'atual' é o caderno de agora; 'dia-AAAA-MM-DD' é como ele ficou naquele dia (10 últimos dias de uso). Caderno vazio não entra.
 function espelhar() {
   clearTimeout(espelharDepois);
-  espelharDepois = setTimeout(async () => { try { (await espelho).transaction('copia', 'readwrite').objectStore('copia').put({ caderno: JSON.stringify(D), sinc }, 'atual'); } catch { /* navegador sem IndexedDB */ } }, 50);
+  espelharDepois = setTimeout(async () => {
+    const caderno = JSON.stringify(D), guarda = !semUso(D);
+    try {
+      await naCopia('readwrite', c => { c.put({ caderno, sinc }, 'atual'); if (guarda) c.put({ caderno, quando: Date.now() }, `dia-${hoje()}`); });
+      if (guarda) await limparCopias('dia-', 10);
+    } catch { /* navegador sem IndexedDB ou sem espaço */ }
+  }, 50);
+}
+const limparCopias = async (tipo, ficam) => { const k = (await naCopia('readonly', c => c.getAllKeys())).filter(x => x.startsWith(tipo)).sort().slice(0, -ficam); if (k.length) await naCopia('readwrite', c => { k.forEach(x => c.delete(x)); }); };
+// Antes de apagar ou trocar o caderno inteiro, guarda o que estava aqui.
+async function guardarAntes() {
+  if (semUso(D)) return;
+  const caderno = JSON.stringify(D), quando = Date.now();
+  try { await naCopia('readwrite', c => { c.put({ caderno, quando }, `antes-${quando}`); }); await limparCopias('antes-', 5); } catch { /* idem */ }
+}
+async function copiasInternas() {
+  try {
+    const chaves = await naCopia('readonly', c => c.getAllKeys()), l = await naCopia('readonly', c => c.getAll());
+    return l.map((x, i) => { let d; try { d = preparar(JSON.parse(x.caderno)); } catch { /* estragada: fica de fora */ } return { chave: chaves[i], quando: x.quando || 0, d }; }).filter(x => x.chave !== 'atual' && backupValido(x.d)).sort((a, b) => b.quando - a.quando);
+  } catch { return []; }
 }
 async function recuperarEspelho() {
   try {
-    const db = await espelho, x = await new Promise((ok, erro) => { const r = db.transaction('copia').objectStore('copia').get('atual'); r.onsuccess = () => ok(r.result); r.onerror = () => erro(r.error); });
-    const d = x && preparar(JSON.parse(x.caderno));
-    if (!backupValido(d) || semUso(d) || !semUso(D)) return;
-    D = d; if (NUVEM && x.sinc) { sinc = x.sinc; guardar('panha-sinc', sinc); }
-    gravar(); desenhar(); avisar('Caderno recuperado da cópia interna.');
-  } catch { /* sem cópia */ }
+    const x = await naCopia('readonly', c => c.get('atual'));
+    let d; try { d = x && preparar(JSON.parse(x.caderno)); } catch { /* tenta as dos dias */ }
+    const boa = backupValido(d) && !semUso(d);
+    if (!boa) { d = (await copiasInternas()).find(y => y.chave.startsWith('dia-'))?.d; if (!d) return false; }
+    if (!semUso(D)) return false;
+    D = d; if (NUVEM && boa && x.sinc) { sinc = x.sinc; guardar('panha-sinc', sinc); }
+    gravar(); desenhar(); avisar('Caderno recuperado da cópia interna.'); return true;
+  } catch { return false; /* sem cópia */ }
 }
 const guardado = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const guardar = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem espaço */ } if (k === 'panha-sinc') espelhar(); };
@@ -96,7 +119,7 @@ async function entrarNaFamilia(email, senha) {
     D = novo;
   }
   else {
-    if (!semUso(D)) ACOES.copia();
+    if (!semUso(D)) { await guardarAntes(); ACOES['baixar-copia'](); }
     D = { ...dadosVazios(), safras: [], talhoes: [] };
   }
   sinc = { base: {}, cursor: null, vista: 0 };

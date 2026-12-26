@@ -4,23 +4,34 @@ const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&
 const CHAVE = 'panha-cafe';
 
 // ---------- Guardar no aparelho ----------
+let ilegivel = false, ultimoTxt = null;   // ultimoTxt: o que esta janela leu ou gravou por último
 function carregar() {
   let txt = null;
   try { txt = localStorage.getItem(CHAVE); } catch { return dadosVazios(); }
+  ultimoTxt = txt;
   if (!txt) return dadosVazios();
   try { const d = preparar(JSON.parse(txt)); if (backupValido(d)) return d; } catch { /* cai no aviso abaixo */ }
   // Nunca jogar fora o que não deu para ler: fica guardado à parte.
   try { localStorage.setItem(`${CHAVE}-ilegivel-${Date.now()}`, txt); } catch { /* sem espaço */ }
-  setTimeout(() => avisar('Não consegui ler o caderno salvo. Restaure uma cópia em Ajustes.'), 300);
+  ilegivel = true;
   return dadosVazios();
 }
 let D = carregar();
 function gravar() {
-  try { localStorage.setItem(CHAVE, JSON.stringify(D)); espelhar(); return true; }
+  try { const txt = JSON.stringify(D); localStorage.setItem(CHAVE, txt); ultimoTxt = txt; espelhar(); return true; }
   catch { avisar('Não foi possível salvar: o aparelho está sem espaço. Faça uma cópia em Ajustes.'); return false; }
+}
+// O app instalado e a página no navegador usam o mesmo caderno. Se a outra janela gravou, pega o dela antes de mexer.
+function reler() {
+  let txt; try { txt = localStorage.getItem(CHAVE); } catch { return false; }
+  if (txt === ultimoTxt) return false;
+  if (txt === null) { if (!semUso(D)) gravar(); return false; }   // limparam o navegador com o app aberto: grava de volta
+  D = carregar(); if ($('#folha').open) $('#folha').close(); desenhar();
+  return true;
 }
 // Toda mudança passa por aqui, então toda mudança pode ser desfeita.
 function mudar(fazer, recado) {
+  if (reler()) return avisar('O caderno mudou em outra janela e foi atualizado aqui. Confira e faça de novo.');
   const antes = JSON.stringify(D);
   fazer();
   const salvo = gravar(); desenhar();
@@ -29,7 +40,7 @@ function mudar(fazer, recado) {
   sincronizar();
 }
 const APARELHO = guardado('panha-aparelho') || novoId(); guardar('panha-aparelho', APARELHO);
-addEventListener('storage', e => { if (e.key === 'panha-sinc' && NUVEM) sinc = guardado('panha-sinc'); if (e.key === CHAVE && e.newValue) { D = carregar(); desenhar(); } });
+addEventListener('storage', e => { if (e.key === 'panha-sinc' && NUVEM) sinc = guardado('panha-sinc'); if (e.key === CHAVE && e.newValue) reler(); });
 
 let somePor;
 function avisar(txt, desfazer) {
@@ -143,6 +154,7 @@ const salvarEm = (lista, x, v, base = {}) => { if (x) Object.assign(x, v); else 
 const tirar = (lista, id) => { D[lista] = D[lista].filter(x => x.id !== id); };
 
 // ---------- Estado da tela ----------
+let fixo = null;   // o navegador prometeu não apagar os dados?
 const ui = { data: hoje(), talhao: '', tipo: 'pano', precos: {}, movs: 15, periodo: 30 };
 const chavePreco = () => [ui.data, ui.talhao, ui.tipo, D.safraAtiva].join('|');
 const precoAtual = () => {
@@ -454,8 +466,9 @@ function telaAjustes() {
     ${parte('Medidas e preços', bot('config', 'Mudar'))}<ul class="linhas"><li><span class="abre lado">Fazenda<span>${h(c.fazenda || 'sem nome')}</span></span></li><li><span class="abre lado">Medida da panha<span>${h(c.medida)} de ${num(c.litrosMedida)} litros</span></span></li><li><span class="abre lado">Preço de costume<span class="num">${real(c.preco)}</span></span></li><li><span class="abre lado">Litros da roça por saca<span class="num">${num(c.litrosSaca)}</span></span></li><li><span class="abre lado">Salário mínimo<span class="num">${real(c.salarioMinimo)}</span></span></li></ul>
     ${!NUVEM ? '' : parte('Caderno da família') + (ligado() ? `<div class="vazio"><p>${h(sessao.email)}</p><p>${faltam ? `${faltam} ${faltam === 1 ? 'anotação espera' : 'anotações esperam'} a internet.` : 'Tudo guardado na nuvem.'}${estadoNuvem === 'erro' ? ' A última tentativa falhou; o app tenta de novo sozinho.' : ''}</p><div class="botoes">${bot('juntar', 'Juntar agora')}${bot('sair', 'Sair da conta')}</div></div>` : `<div class="vazio"><p>Entre com a sua conta para anotar junto com a família e guardar tudo na nuvem.</p><div class="botoes">${bot('entrar', 'Entrar', '', 'cheio')}</div></div>`)}
     ${parte('Lavoura', bot('cidade', c.local ? 'Mudar cidade' : 'Escolher cidade'), c.local ? `Previsão do tempo de ${c.local.nome}` : 'Para mostrar a previsão do tempo')}
-    ${parte('Cópia de segurança', '', D.ultimaCopia ? `Última em ${data(D.ultimaCopia)}` : 'Nenhuma feita ainda')}<div class="botoes solto">${temEnvio() ? bot('copia', 'Enviar cópia', '', 'cheio') + bot('baixar-copia', 'Baixar cópia', '', '') : bot('baixar-copia', 'Baixar cópia', '', 'cheio')}<label class="botao">Restaurar cópia<input type="file" id="restaurar" accept=".txt,.json,text/plain,application/json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${bot('planilha-panha', 'Planilha da panha', '', '')}</div>
+    ${parte('Cópia de segurança', '', D.ultimaCopia ? `Última em ${data(D.ultimaCopia)}` : 'Nenhuma feita ainda')}<div class="botoes solto">${temEnvio() ? bot('copia', 'Enviar cópia', '', 'cheio') + bot('baixar-copia', 'Baixar cópia', '', '') : bot('baixar-copia', 'Baixar cópia', '', 'cheio')}<label class="botao">Restaurar cópia<input type="file" id="restaurar" accept=".txt,.json,text/plain,application/json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${bot('voltar', 'Cópias automáticas', '', '')}${bot('planilha-panha', 'Planilha da panha', '', '')}</div>
     <p class="nota">${ligado() ? 'O caderno fica neste aparelho e na nuvem da família. Quem tem conta vê e muda tudo, inclusive os valores pagos.' : 'Tudo fica só neste aparelho e funciona sem internet. Se perder o celular ou limpar os dados do navegador, só a cópia traz o caderno de volta. Mande para o seu WhatsApp ou guarde no Drive. Ela leva nomes, CPFs e valores, então não mande para outras pessoas.'}</p>
+    ${fixo === null ? '' : `<p class="nota">${fixo ? 'O navegador confirmou que não apaga o caderno sozinho, mesmo com pouco espaço.' : 'O navegador ainda pode apagar o caderno se faltar espaço. Instale o app na tela inicial do celular para diminuir esse risco.'}</p>`}
     <p class="nota">O app soma a produção e os vales, e quem paga escreve o valor do acerto. Registro, INSS, FGTS, férias e 13º ficam com o contador ou o sindicato rural.</p>
     <div class="botoes solto">${bot('zerar', 'Apagar tudo e recomeçar', '', 'perigo')}</div>`;
 }
@@ -608,7 +621,7 @@ const ACOES = {
           + linhaRes('Pela conta dá', real(Math.max(0, c.saldo)), 'total')
           + (c.saldo < 0 ? linhaRes('Vale que fica para o próximo', real(v.pagar - c.saldo)) : v.pagar && dif < 0 ? linhaRes('Falta pagar no próximo acerto', real(-dif)) : dif > 0 ? linhaRes('Pago a mais', real(dif)) : '')
           + (c.falta > Math.max(0, dif) ? alerta(`Para empregado, a lei garante ao menos ${real(minimoPorDia(D))} por dia de serviço. A produção ficou ${real(c.falta)} abaixo.`) : ''); },
-      aoSalvar: v => { let a; lembrarForma(v.forma); mudar(() => { a = fazerAcerto(D, { pessoa: id, data: v.data, ate: v.data, forma: v.forma, pagar: v.pagar, de: v.semana, safra }); }, `Acerto de ${real(v.pagar)} fechado`); ACOES.recibo(a.id); } });
+      aoSalvar: v => { let a; lembrarForma(v.forma); mudar(() => { a = fazerAcerto(D, { pessoa: id, data: v.data, ate: v.data, forma: v.forma, pagar: v.pagar, de: v.semana, safra }); }, `Acerto de ${real(v.pagar)} fechado`); if (a) ACOES.recibo(a.id); } });
   },
   'trazer-vale'(chave) { const [id, s] = chave.split('|'); mudar(() => trazerVales(D, id, s), 'O vale será descontado nesta safra'); },
   'venda-outra'(safra) { ACOES.venda('', null, safra); },
@@ -750,6 +763,12 @@ const ACOES = {
   'baixar-copia'() { const arq = arquivoCopia(); baixar(arq.name, arq, arq.type); copiou('Cópia salva nos downloads deste aparelho. Guarde também fora dele.'); },
   'planilha-panha'() { planilha('panha', [['Dia', 'Panhador', 'Talhão', 'Tipo', 'Quantidade', 'Litros', 'Preço', 'Valor', 'Acertado'], ...[...daSafra(D, 'panha')].sort((a, b) => a.data.localeCompare(b.data)).map(p => [comoData(p.data).toLocaleDateString('pt-BR'), pessoa(p.pessoa)?.nome, talhao(p.talhao)?.nome, TIPOS[p.tipo], p.qtd, ehMedida(p) ? p.qtd * p.litros : 0, p.preco / 100, valorPanha(p) / 100, p.acerto ? 'Sim' : 'Não'])]); },
   'planilha-caixa'() { planilha('contas', [['Dia', 'Descrição', 'Tipo', 'Valor'], ...movimentos(D).reverse().map(m => [comoData(m.data).toLocaleDateString('pt-BR'), m.desc, m.cat, m.valor / 100])]); },
+  async voltar() {
+    const l = (await copiasInternas()).filter(x => x.chave !== `dia-${hoje()}`);
+    if (!l.length) return avisar('Ainda não há cópia de outro dia. O app guarda uma por dia de uso.');
+    const nome = x => { const q = new Date(x.quando); return `${x.chave.startsWith('dia-') ? `Fim do dia ${data(x.chave.slice(4))}` : `Antes de trocar, ${q.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}, ${x.d.pessoas.length} panhadores e ${x.d.panha.length} lançamentos`; };
+    abrirForm({ titulo: 'Cópias automáticas', texto: 'O app guarda como o caderno ficou no fim de cada dia de uso. Elas ficam só neste aparelho.', salvar: 'Continuar', campos: [{ n: 'qual', rot: 'Voltar para', tipo: 'select', val: '0', op: l.map((x, i) => [String(i), nome(x)]) }], aoSalvar: v => trocarCaderno(l[+v.qual].d) });
+  },
   exemplo() { mudar(() => { D = dadosExemplo(); }); },
   'ver-clima'() { if (!navigator.onLine) return avisar('Sem internet agora.'); buscarClima(); },
   cidade() {
@@ -776,7 +795,7 @@ const ACOES = {
     abrirForm({ titulo: 'Sair da conta?', texto: `O caderno continua neste celular, mas para de juntar com o da família.${n ? ` ${n} anotações ainda não foram enviadas.` : ''}`, salvar: 'Sair', aoSalvar: sairDaFamilia });
   },
   async juntar() { if (!navigator.onLine) return avisar('Sem internet agora. O app junta sozinho quando voltar.'); await sincronizar(); avisar(estadoNuvem === 'ok' ? 'Tudo junto com a família.' : 'Não deu certo agora. O app tenta de novo sozinho.'); },
-  zerar() { if (sinc) return avisar('Este caderno é da família toda. Saia da conta antes de apagar daqui.'); abrirForm({ titulo: D.exemplo ? 'Começar o seu caderno' : 'Apagar tudo?', texto: D.exemplo ? 'Os dados de exemplo saem e o caderno fica em branco.' : 'Todas as safras, panhadores e contas saem deste aparelho. Faça uma cópia antes.', salvar: D.exemplo ? 'Começar' : 'Apagar tudo', aoSalvar: () => { mudar(() => { D = dadosVazios(); ui.talhao = ''; ui.precos = {}; }, 'Caderno em branco'); location.hash = '#inicio'; } }); },
+  zerar() { if (sinc) return avisar('Este caderno é da família toda. Saia da conta antes de apagar daqui.'); abrirForm({ titulo: D.exemplo ? 'Começar o seu caderno' : 'Apagar tudo?', texto: D.exemplo ? 'Os dados de exemplo saem e o caderno fica em branco.' : 'Todas as safras, panhadores e contas saem deste aparelho. Faça uma cópia antes.', salvar: D.exemplo ? 'Começar' : 'Apagar tudo', aoSalvar: async () => { await guardarAntes(); mudar(() => { D = dadosVazios(); ui.talhao = ''; ui.precos = {}; }, 'Caderno em branco'); location.hash = '#inicio'; } }); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-acao]'); const naPanha = b?.closest('#tela') && abaAqui() === '#panha'; if (b && virarDia() && naPanha) return; if (b) ACOES[b.dataset.acao](b.dataset.id || '', b); });
 document.addEventListener('change', e => {
@@ -844,7 +863,10 @@ async function restaurar(arq) {
   $('#restaurar').value = '';
   let d; try { d = preparar(JSON.parse(await arq.text())); } catch { /* recusado abaixo */ }
   if (!backupValido(d)) return avisar('Este arquivo não é uma cópia do Caderno da Panha.');
-  abrirForm({ titulo: 'Restaurar esta cópia?', texto: `Ela tem ${d.pessoas.length} panhadores e ${d.panha.length} lançamentos. O que está agora no aparelho será trocado por ela${sinc ? ', aqui e nos celulares da família' : ''}.`, salvar: 'Restaurar', aoSalvar: () => { mudar(() => { D = d; ui.talhao = ''; ui.precos = {}; }, 'Cópia restaurada'); } });
+  trocarCaderno(d);
+}
+function trocarCaderno(d) {
+  abrirForm({ titulo: 'Restaurar esta cópia?', texto: `Ela tem ${d.pessoas.length} panhadores e ${d.panha.length} lançamentos. O que está agora no aparelho será trocado por ela${sinc ? ', aqui e nos celulares da família' : ''}.`, salvar: 'Restaurar', aoSalvar: async () => { await guardarAntes(); mudar(() => { D = d; ui.talhao = ''; ui.precos = {}; }, 'Cópia restaurada'); } });
 }
 
 // Quem deixa o app aberto de um dia para o outro não pode anotar no dia errado. Dia antigo escolhido de propósito fica.
@@ -859,10 +881,15 @@ function virarDia() {
 }
 const atualizar = () => { virarDia(); buscarCotacao(); buscarClima(); sincronizar(); };
 const semCaderno = guardado(CHAVE) === null;
-desenhar(); (semCaderno ? recuperarEspelho() : Promise.resolve()).then(atualizar);
+desenhar(); (semCaderno || ilegivel ? recuperarEspelho() : Promise.resolve(true)).then(ok => {
+  if (ilegivel && !ok) avisar('Não consegui ler o caderno salvo. Restaure uma cópia em Ajustes.');
+  if (ok && !semUso(D)) espelhar();
+  atualizar();
+});
+addEventListener('pageshow', reler); addEventListener('focus', reler);
 addEventListener('online', atualizar);
 setInterval(() => { if (!document.hidden) { virarDia(); sincronizar(); } }, 45000);
 // Quem deixa o app aberto também recebe o preço novo.
-document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizar(); });
-navigator.storage?.persist?.().catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { reler(); atualizar(); } });
+navigator.storage?.persist?.().then(x => { fixo = x; if (location.hash === '#ajustes' && !$('#folha').open) desenhar(); }).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

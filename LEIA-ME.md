@@ -28,6 +28,10 @@ Em Ajustes, **Enviar cópia** abre o menu do celular para mandar o arquivo ao Wh
 
 Para voltar o caderno, em outro celular ou no mesmo: baixe o arquivo que você guardou, abra o app e toque em Ajustes, **Restaurar cópia**. As cópias antigas, em `.json`, continuam servindo.
 
+O app também guarda sozinho, no próprio aparelho, como o caderno ficou em cada um dos 10 últimos dias de uso, e o que havia antes de apagar ou restaurar. Para voltar: Ajustes, **Cópias automáticas**. Elas não protegem contra perder o celular ou limpar os dados do navegador.
+
+O app instalado pelo Chrome no Android e o site aberto no mesmo Chrome usam o mesmo caderno. No iPhone, em outro navegador ou no computador o caderno é outro, a não ser com a nuvem ligada.
+
 ## Quando começa outra safra
 
 Cada safra tem a sua conta. O que falta pagar ou receber e as sacas guardadas da safra anterior continuam aparecendo, com o nome dela, até serem resolvidos. O pagamento entra na conta da safra em que o serviço foi feito. Vale que sobrou pode ser descontado na safra nova.
@@ -47,7 +51,7 @@ Escolha a cidade na aba Clima. Só a cidade vai para o [Open-Meteo](https://open
 
 ## Ligar a nuvem da família (opcional)
 
-Só é preciso se mais de um celular for anotar. Desligada, ela nem aparece no app. Faça uma vez só. Quem tem conta vê e muda tudo, inclusive os valores pagos.
+Só é preciso para ver o mesmo caderno em mais de um aparelho ou navegador. Desligada, ela nem aparece no app. Faça uma vez só. Quem tem conta vê e muda tudo, inclusive os valores pagos.
 
 1. Em [supabase.com](https://supabase.com/), crie um projeto novo só para a lavoura. Não use o de outro aplicativo.
 2. Em Authentication, na parte de provedores de login, desligue "Allow new users to sign up".
