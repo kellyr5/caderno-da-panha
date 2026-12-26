@@ -57,6 +57,8 @@ async function autenticar(tipo, corpo) {
 }
 let renovando = null;
 async function pedir(caminho, op = {}) {
+  // O app e o site do mesmo celular dividem o login: se o outro já renovou, usa o dele. Renovar duas vezes derrubaria os dois.
+  if (Date.now() > sessao.vence) { const s = guardado('panha-sessao'); if (s?.vence > sessao.vence) sessao = s; }
   if (Date.now() > sessao.vence) {
     renovando ??= autenticar('refresh_token', { refresh_token: sessao.renovar }).finally(() => { renovando = null; });
     try { await renovando; } catch (e) {

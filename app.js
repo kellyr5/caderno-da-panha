@@ -40,7 +40,7 @@ function mudar(fazer, recado) {
   sincronizar();
 }
 const APARELHO = guardado('panha-aparelho') || novoId(); guardar('panha-aparelho', APARELHO);
-addEventListener('storage', e => { if (e.key === 'panha-sinc' && NUVEM) sinc = guardado('panha-sinc'); if (e.key === CHAVE && e.newValue) reler(); });
+addEventListener('storage', e => { if (e.key === 'panha-sessao' && NUVEM) { const havia = !!sessao; sessao = guardado('panha-sessao'); if (havia !== !!sessao) desenhar(); } if (e.key === 'panha-sinc' && NUVEM) sinc = guardado('panha-sinc'); if (e.key === CHAVE && e.newValue) reler(); });
 
 let somePor;
 function avisar(txt, desfazer) {
