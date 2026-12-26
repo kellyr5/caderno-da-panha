@@ -65,6 +65,7 @@ const CUSTOS = ['Combustível', 'Energia e secador', 'Transporte', 'Beneficiamen
 
 const icone = (d, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}><path d="${d}"/></svg>`;
 const IC = {
+  clima: 'M7 15a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8zM8 18l-1 3M13 18l-1 3M18 18l-1 3',
   inicio: 'M3 11l9-8 9 8M5 9v12h5v-6h4v6h5V9', remedio: 'M9 2h6M10 2v5l-3 3v11h10V10l-3-3V2M7 14h10', vale: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 9v0M18 15v0',
   panha: 'M4 9h16l-2 11H6zM8 9a4 4 0 0 1 8 0M5 14h14', gente: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6',
   sacas: 'M8 3h8l-2 4c4 2 6 6 6 9 0 3-2 5-5 5H9c-3 0-5-2-5-5 0-3 2-7 6-9zM10 7h4', adubo: 'M12 21v-9M12 12c0-4 3-7 8-7 0 5-3 7-8 7zM12 15c0-3-3-5-8-5 0 4 3 5 8 5z',
@@ -201,14 +202,29 @@ async function buscarClima() {
   } catch { /* sem sinal: fica a última */ } finally { buscandoClima = false; }
 }
 const TEMPO = c => c <= 1 ? ['Sol', 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5'] : c <= 48 ? ['Nublado', 'M7 18a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8z'] : c >= 95 ? ['Trovoada', 'M7 14a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8M13 11l-3 5h4l-3 5'] : ['Chuva', 'M7 14a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8zM8 17l-1 3M13 17l-1 3M18 17l-1 3'];
+const nomeDia = (d, longo) => d === hoje() ? 'Hoje' : d === somaDias(hoje(), 1) ? 'Amanhã' : maiuscula(comoData(d).toLocaleDateString('pt-BR', { weekday: longo ? 'long' : 'short' }).replace('.', ''));
+const iconeTempo = d => icone(TEMPO(d.codigo)[1], `role="img" aria-label="${TEMPO(d.codigo)[0]}"`).replace('aria-hidden="true" ', '');
+const fonteClima = '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Fonte: Open-Meteo</a>';
+function dicaClima(dias) {
+  const chove = dias.find(vaiChover); if (!chove) return `Sem chuva forte prevista até ${data(dias.at(-1).data)}.`;
+  const logo = chove.data <= somaDias(hoje(), 1), secando = daSafra(D, 'secagens').some(s => !s.fim);
+  return `Chuva provável ${logo ? nomeDia(chove.data).toLowerCase() : 'em ' + data(chove.data)}, perto de ${num(chove.mm, 0)} mm.${logo ? ' Evite passar remédio de folha.' : ''}${secando ? ' Prepare para cobrir o café do terreiro.' : ''}`;
+}
 function faixaClima() {
-  if (!D.config.local) return D.pessoas.length ? `<div class="vazio clima-vazio"><p>Veja a previsão de chuva da lavoura aqui.</p>${bot('cidade', 'Escolher cidade')}</div>` : '';
+  if (!D.config.local) return `<div class="vazio clima-vazio"><p>Veja a previsão de chuva da lavoura aqui.</p>${bot('cidade', 'Escolher cidade')}</div>`;
   const dias = climaDaqui().slice(0, 5); if (!dias.length) return '';
-  const nome = d => d.data === hoje() ? 'Hoje' : d.data === somaDias(hoje(), 1) ? 'Amanhã' : maiuscula(comoData(d.data).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''));
-  const chove = dias.find(vaiChover), logo = chove && chove.data <= somaDias(hoje(), 1), secando = daSafra(D, 'secagens').some(s => !s.fim);
-  const dica = !chove ? `Sem chuva forte prevista até ${data(dias.at(-1).data)}.` : `Chuva provável ${chove.data === hoje() ? 'hoje' : chove.data === somaDias(hoje(), 1) ? 'amanhã' : 'em ' + data(chove.data)}, perto de ${num(chove.mm, 0)} mm.${logo ? ' Evite passar remédio de folha.' : ''}${secando ? ' Prepare para cobrir o café do terreiro.' : ''}`;
-  return `<section class="clima" aria-label="Previsão do tempo"><div class="clima-cab"><button type="button" data-acao="cidade">${h(D.config.local.nome)}</button><a href="https://open-meteo.com/" target="_blank" rel="noopener">Fonte: Open-Meteo</a></div>
-    <ul>${dias.map(d => `<li class="${vaiChover(d) ? 'chove' : ''}"><span>${nome(d)}</span>${icone(TEMPO(d.codigo)[1], `role="img" aria-label="${TEMPO(d.codigo)[0]}"`).replace('aria-hidden="true" ', '')}<b class="num">${num(d.chance, 0)}%</b><small class="num">${num(d.mm, 0)} mm</small><small class="num">${num(d.max, 0)}°</small></li>`).join('')}</ul><p>${h(dica)}</p></section>`;
+  return `<section class="clima" aria-label="Previsão do tempo"><div class="clima-cab"><a class="clima-abre" href="#clima">${h(D.config.local.nome)}</a>${fonteClima}</div>
+    <ul>${dias.map(d => `<li class="${vaiChover(d) ? 'chove' : ''}"><span>${nomeDia(d.data)}</span>${iconeTempo(d)}<b class="num">${num(d.chance, 0)}%</b><small class="num">${num(d.mm, 0)} mm</small><small class="num">${num(d.max, 0)}°</small></li>`).join('')}</ul><p>${h(dicaClima(dias))}</p></section>`;
+}
+
+// ---------- Tela: Clima ----------
+function telaClima() {
+  const l = D.config.local, dias = climaDaqui(), d0 = dias[0], agora = d0?.data === hoje();
+  $('#topo').innerHTML = topo('Clima', d0 ? `<p class="grande num">${num(d0.chance, 0)}%<small>chance de chuva ${agora ? 'hoje' : 'em ' + data(d0.data)}</small></p><p class="topo-frase">${TEMPO(d0.codigo)[0]}, de ${num(d0.min, 0)}° a ${num(d0.max, 0)}°</p>` : '');
+  if (!l) return `${recados()}<div class="vazio"><p>Escolha a cidade da lavoura para ver a chuva dos próximos 7 dias.</p><div class="botoes">${bot('cidade', 'Escolher cidade', '', 'cheio')}</div></div>`;
+  return `${recados()}${parte(l.nome, bot('cidade', 'Mudar'), dias.length ? `Atualizado em ${new Date(clima.vista).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '')}
+    ${dias.length ? `<div class="clima"><p>${h(dicaClima(dias))}</p></div><ul class="linhas clima-dias">${dias.map(d => `<li class="${vaiChover(d) ? 'chove' : ''}">${iconeTempo(d)}<span><strong>${nomeDia(d.data, true)}, ${data(d.data)}</strong><small>${TEMPO(d.codigo)[0]}, de ${num(d.min, 0)}° a ${num(d.max, 0)}°</small></span><span class="num"><strong>${num(d.chance, 0)}%</strong><small>${num(d.mm, 0)} mm</small></span></li>`).join('')}</ul><p class="nota">A porcentagem é a chance de chover, e os milímetros são a chuva esperada no dia. ${fonteClima}</p>`
+    : `<div class="vazio"><p>${navigator.onLine ? 'Buscando a previsão. Se demorar, tente de novo.' : 'Sem internet. A previsão aparece quando o sinal voltar.'}</p><div class="botoes">${bot('ver-clima', 'Tentar de novo')}</div></div>`}`;
 }
 
 // ---------- Tela: Panha do dia ----------
@@ -367,8 +383,8 @@ function telaAjustes() {
 }
 
 // ---------- Desenhar ----------
-const TELAS = { inicio: telaInicio, panha: telaPanha, gente: telaGente, sacas: telaSacas, adubo: telaAdubo, contas: telaContas, ajustes: telaAjustes };
-const ABAS = [['inicio', 'Início'], ['panha', 'Panha'], ['gente', 'Pessoal'], ['sacas', 'Sacas'], ['adubo', 'Produtos'], ['contas', 'Contas']];
+const TELAS = { inicio: telaInicio, panha: telaPanha, gente: telaGente, sacas: telaSacas, adubo: telaAdubo, contas: telaContas, clima: telaClima, ajustes: telaAjustes };
+const ABAS = [['inicio', 'Início'], ['panha', 'Panha'], ['gente', 'Pessoal'], ['sacas', 'Sacas'], ['adubo', 'Produtos'], ['contas', 'Contas'], ['clima', 'Clima']];
 let telaAntes = '';
 function desenhar() {
   const [aba, id] = (location.hash.slice(1) || 'inicio').split('/'), nome = TELAS[aba] ? aba : 'inicio';
@@ -378,6 +394,25 @@ function desenhar() {
   if (telaAntes !== location.hash) { scrollTo(0, 0); telaAntes = location.hash; }
   else if (foco) [...document.querySelectorAll('[data-acao]')].find(e => e.dataset.acao === foco.acao && e.dataset.id === foco.id && e.dataset.qtd === foco.qtd)?.focus({ preventScroll: true });
 }
+// Botão voltar do celular: qualquer aba volta para o Início, e do Início sai do app.
+// n é a distância até o Início no histórico; trocar de aba substitui a anterior em vez de empilhar.
+const abaAqui = () => location.hash || '#inicio';
+let nivel = history.state?.n ?? 0, trocando = false, destino = '';
+if (history.state?.n == null) history.replaceState({ n: 0 }, '');
+function trocarTela(para) { if (abaAqui() !== para) { trocando = true; location.replace(para); } }
+function irAba(para) {
+  const alvo = para === '#inicio' ? 0 : 1;
+  if (abaAqui() === para) scrollTo(0, 0);
+  else if (nivel > alvo) { destino = para; history.go(alvo - nivel); }
+  else if (nivel === alvo || abaAqui() !== '#inicio') trocarTela(para);
+  else location.hash = para;
+}
+addEventListener('popstate', () => {
+  if (history.state?.n == null) { nivel += trocando ? 0 : 1; history.replaceState({ n: nivel }, ''); } else nivel = history.state.n;
+  trocando = false;
+  if (destino) { const para = destino; destino = ''; trocarTela(para); }
+});
+$('#abas').addEventListener('click', e => { const a = e.target.closest('a'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); irAba(a.getAttribute('href')); } });
 addEventListener('hashchange', () => { if (location.hash === '#tela') return; if ($('#folha').open) $('#folha').close(); ui.movs = 15; desenhar(); });
 
 // ---------- Ações ----------
@@ -595,6 +630,7 @@ const ACOES = {
   'planilha-panha'() { planilha('panha', [['Dia', 'Panhador', 'Talhão', 'Tipo', 'Quantidade', 'Litros', 'Preço', 'Valor', 'Acertado'], ...[...daSafra(D, 'panha')].sort((a, b) => a.data.localeCompare(b.data)).map(p => [comoData(p.data).toLocaleDateString('pt-BR'), pessoa(p.pessoa)?.nome, talhao(p.talhao)?.nome, TIPOS[p.tipo], p.qtd, ehMedida(p) ? p.qtd * p.litros : 0, p.preco / 100, valorPanha(p) / 100, p.acerto ? 'Sim' : 'Não'])]); },
   'planilha-caixa'() { planilha('contas', [['Dia', 'Descrição', 'Tipo', 'Valor'], ...movimentos(D).reverse().map(m => [comoData(m.data).toLocaleDateString('pt-BR'), m.desc, m.cat, m.valor / 100])]); },
   exemplo() { mudar(() => { D = dadosExemplo(); }); },
+  'ver-clima'() { if (!navigator.onLine) return avisar('Sem internet agora.'); buscarClima(); },
   cidade() {
     abrirForm({ titulo: 'Cidade da lavoura', salvar: 'Procurar', campos: [{ n: 'busca', rot: 'Nome da cidade', val: D.config.local?.nome.split(',')[0], obrig: true, dica: 'Só a cidade vai para o serviço de previsão, nada do caderno.' }],
       aoSalvar: async v => {

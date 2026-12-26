@@ -10,6 +10,7 @@ Aplicativo para controlar a panha de café no celular. Funciona sem internet e g
 - **Sacas:** litros colhidos, estimativa, café secando com a umidade medida, lotes beneficiados, vendas e produção por talhão.
 - **Produtos:** adubo, remédio de folha e remédio de chão. Compras com quantidade, preço e frete, cotações, comparação de preços, estoque e uso por talhão.
 - **Contas:** entradas, saídas, a pagar, a receber, custo por saca e comparação entre safras.
+- **Clima:** chance de chuva, milímetros e temperatura dos próximos 7 dias na cidade da lavoura.
 - **Ajustes** (botão no alto): safra, talhões, medida, preços, cópia de segurança e planilhas.
 
 ## Cotação da saca
@@ -18,7 +19,7 @@ Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq ofere
 
 ## Previsão de chuva
 
-Escolha a cidade em Ajustes. Só a cidade vai para o [Open-Meteo](https://open-meteo.com/), serviço grátis para uso não comercial. O app busca de novo a cada 3 horas.
+Escolha a cidade na aba Clima. Só a cidade vai para o [Open-Meteo](https://open-meteo.com/), serviço grátis para uso não comercial. O app busca de novo a cada 3 horas.
 
 ## Ligar a nuvem da família (opcional)
 
