@@ -127,3 +127,8 @@ test('PDF do recibo aponta certo para cada parte e quebra página', () => {
   const x = +b.match(/startxref\n(\d+)/)[1]; ok.equal(b.slice(x, x + 4), 'xref');
   [...b.slice(x).matchAll(/(\d{10}) 00000 n/g)].forEach((m, i) => ok.ok(b.slice(+m[1]).startsWith(`${i + 1} 0 obj`)));
 });
+test('diminuir tira uma medida, zera a meia que sobra e não mexe no que já foi acertado', () => {
+  const { D, t } = base(), o = { data: '2027-06-10', pessoa: 'j', talhao: t, tipo: 'pano' }; colhe(D, t, o.data, 2.5);
+  ok.equal(R.tirarPanha(D, o), 1); ok.equal(D.panha[0].qtd, 1.5); R.tirarPanha(D, o); ok.equal(R.tirarPanha(D, o), 0.5); ok.equal(D.panha.length, 0); ok.equal(R.tirarPanha(D, o), 0);
+  colhe(D, t, o.data, 3); R.fazerAcerto(D, { pessoa: 'j', data: o.data, ate: o.data }); ok.equal(R.tirarPanha(D, o), 0); ok.equal(D.panha[0].qtd, 3);
+});

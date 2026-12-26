@@ -5,7 +5,7 @@ Aplicativo para controlar a panha de café no celular. Funciona sem internet e g
 ## O que cada aba faz
 
 - **Início:** preço da saca, última panha, avisos (pagamento atrasado, conta vencendo, carência de remédio) e atalhos.
-- **Panha:** escolha o dia, o talhão e se o café é do pano ou do chão. Toque em +1 ou +½ a cada medida. Toque no nome para corrigir. Diaristas têm os botões Meio e Dia.
+- **Panha:** escolha o dia, o talhão e se o café é do pano ou do chão. Toque em +1 ou +½ a cada medida. O −1 tira uma medida a mais. Toque no nome para corrigir o número direto. Diaristas têm os botões Meio e Dia.
 - **Pessoal:** cadastro, vales, acerto e recibo em PDF. No acerto, quem paga escreve o valor; se pagar menos, o resto fica para o próximo.
 - **Sacas:** litros colhidos, estimativa, lotes beneficiados, vendas e produção por talhão.
 - **Produtos:** adubo, remédio de folha e remédio de chão. Compras com quantidade, preço e frete, cotações, comparação de preços, estoque e uso por talhão.

@@ -199,7 +199,7 @@ function telaPanha() {
       <label>${h(dataLonga(ui.data))}<input type="date" id="qual-dia" value="${ui.data}" max="${hoje()}" aria-label="Escolher o dia"></label>
       <button type="button" class="redondo" data-acao="dia" data-id="1" aria-label="Dia seguinte" ${ui.data >= hoje() ? 'disabled' : ''}>${icone(IC.depois)}</button></div>
     <div class="conta-dia"><p class="grande num">${num(tot.medidas)}<small>${h(tot.medidas === 1 ? D.config.medida : plural(D.config.medida))}</small></p>
-      <dl><dt>Litros</dt><dd class="num">${num(litros)}</dd><dt>Dá perto de</dt><dd class="num">${sc(arred(litros / D.config.litrosSaca, 1))}</dd><dt>Panha</dt><dd class="num">${real(tot.valor)}</dd></dl></div>`);
+      <dl><dt>Litros</dt><dd class="num">${num(litros)}</dd><dt>Estimativa</dt><dd class="num">${sc(arred(litros / D.config.litrosSaca, 1))}</dd><dt>Panha</dt><dd class="num">${real(tot.valor)}</dd></dl></div>`);
   const ativos = D.pessoas.filter(p => p.ativo || doDia.some(x => x.pessoa === p.id)).sort((a, b) => (a.modo === 'diaria') - (b.modo === 'diaria') || a.nome.localeCompare(b.nome, 'pt-BR'));
   if (!ativos.length) return `${recados()}<div class="vazio"><p>Cadastre quem vai panhar. Depois é só tocar no + a cada ${h(D.config.medida)} medido.</p><div class="botoes">${bot('pessoa', 'Cadastrar panhador', '', 'cheio')}${D.panha.length || D.compras.length || D.despesas.length ? '' : bot('exemplo', 'Ver com dados de exemplo', '', '')}</div></div>`;
   return `${recados()}${avisoCarencia(carencias(D, ui.data).filter(c => c.talhao === ui.talhao))}<div class="onde"><select id="qual-talhao" aria-label="Talhão">${D.talhoes.map(t => `<option value="${h(t.id)}" ${t.id === ui.talhao ? 'selected' : ''}>${h(t.nome)}</option>`).join('')}</select>
@@ -218,6 +218,7 @@ function linhaPanhador(p, meus) {
     <button type="button" class="mais ${dias === 1 ? 'dia-ok' : ''}" data-acao="diaria" data-id="${h(p.id)}" data-qtd="1" aria-pressed="${dias === 1}" aria-label="Dia inteiro de ${h(p.nome)}">Dia</button></li>`;
   return `<li class="panhador"><button type="button" class="abre" data-acao="lancar" data-id="${h(p.id)}" aria-label="${h(p.nome)}, ${h(medida(qtd))}. Corrigir">${cab}
       <span class="riscos">${qtd ? `<b class="num">${num(qtd)}</b>${riscos(qtd)}` : extra ? '' : 'Nenhum ainda'}${extra ? `<span>${h(extra)}</span>` : ''}</span></button>
+    ${qtd ? `<button type="button" class="meia menos" data-acao="tira" data-id="${h(p.id)}" aria-label="Tirar um ${h(D.config.medida)} de ${h(p.nome)}">−1</button>` : ''}
     <button type="button" class="meia" data-acao="soma" data-id="${h(p.id)}" data-qtd="0.5" aria-label="Somar meio ${h(D.config.medida)} para ${h(p.nome)}">+½</button>
     <button type="button" class="mais" data-acao="soma" data-id="${h(p.id)}" data-qtd="1" aria-label="Somar um ${h(D.config.medida)} para ${h(p.nome)}">+1</button></li>`;
 }
@@ -370,6 +371,12 @@ const ACOES = {
     if (!preco) return ACOES.preco();
     mudar(() => somarPanha(D, { data: ui.data, pessoa: id, talhao: ui.talhao, tipo: ui.tipo, qtd, preco }), `${qtd === 1 ? 'Mais 1' : 'Mais meio'} ${D.config.medida} para ${pessoa(id).nome}`);
     navigator.vibrate?.(30);
+  },
+  tira(id) {
+    const onde = { data: ui.data, pessoa: id, talhao: ui.talhao, tipo: ui.tipo };
+    if (!D.panha.some(p => p.safra === D.safraAtiva && !p.acerto && Object.entries(onde).every(([k, v]) => p[k] === v))) return travado();
+    mudar(() => tirarPanha(D, onde), `Tirado de ${pessoa(id).nome}`);
+    navigator.vibrate?.([20, 40, 20]);
   },
   diaria(id, e) {
     const p = pessoa(id), qtd = +e.dataset.qtd, meus = D.panha.filter(x => x.safra === D.safraAtiva && x.pessoa === id && x.data === ui.data && x.tipo === 'diaria');

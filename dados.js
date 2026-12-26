@@ -76,6 +76,16 @@ function somarPanha(D, { data, pessoa, talhao, tipo, qtd, preco }) {
   return novo;
 }
 
+// Tira uma medida (ou a meia que sobrou) do que ainda não foi acertado. Devolve quanto tirou.
+function tirarPanha(D, { data, pessoa, talhao, tipo }) {
+  const p = D.panha.filter(x => x.safra === D.safraAtiva && x.data === data && x.pessoa === pessoa && x.talhao === talhao && x.tipo === tipo && !x.acerto).at(-1);
+  if (!p) return 0;
+  const tira = Math.min(1, p.qtd);
+  p.qtd = arred(p.qtd - tira);
+  if (p.qtd <= 0) D.panha.splice(D.panha.indexOf(p), 1);
+  return tira;
+}
+
 // ---------- Acerto ----------
 // Mínimo garantido por dia de serviço: salário mínimo dividido por 26 dias (o domingo já entra na conta).
 const minimoPorDia = D => Math.round(D.config.salarioMinimo / 26);
@@ -272,4 +282,4 @@ function dadosExemplo(data = hoje()) {
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas };
+if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, cotacaoAtual, movimentos, pendencias, resumoContas };
