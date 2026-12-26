@@ -1,0 +1,512 @@
+'use strict';
+const $ = s => document.querySelector(s);
+const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CHAVE = 'panha-cafe';
+
+// ---------- Guardar no aparelho ----------
+function carregar() {
+  let txt = null;
+  try { txt = localStorage.getItem(CHAVE); } catch { return dadosVazios(); }
+  if (!txt) return dadosVazios();
+  try { const d = JSON.parse(txt); if (backupValido(d)) return d; } catch { /* cai no aviso abaixo */ }
+  // Nunca jogar fora o que não deu para ler: fica guardado à parte.
+  try { localStorage.setItem(`${CHAVE}-ilegivel-${Date.now()}`, txt); } catch { /* sem espaço */ }
+  setTimeout(() => avisar('Não consegui ler o caderno salvo. Restaure uma cópia em Ajustes.'), 300);
+  return dadosVazios();
+}
+let D = carregar();
+function gravar() {
+  try { localStorage.setItem(CHAVE, JSON.stringify(D)); return true; }
+  catch { avisar('Não foi possível salvar: o aparelho está sem espaço. Faça uma cópia em Ajustes.'); return false; }
+}
+// Toda mudança passa por aqui, então toda mudança pode ser desfeita.
+function mudar(fazer, recado) {
+  const antes = JSON.stringify(D);
+  fazer();
+  const salvo = gravar(); desenhar();
+  if (salvo && recado) avisar(recado, () => { D = JSON.parse(antes); gravar(); desenhar(); });
+}
+addEventListener('storage', e => { if (e.key === CHAVE && e.newValue) { D = carregar(); desenhar(); } });
+
+let somePor;
+function avisar(txt, desfazer) {
+  const el = $('#aviso'), some = () => { el.innerHTML = ''; if (el.matches(':popover-open')) el.hidePopover(); };
+  clearTimeout(somePor); some();
+  el.showPopover?.();   // fica por cima até de um formulário aberto
+  el.innerHTML = `<div><span>${h(txt)}</span>${desfazer ? '<button type="button">Desfazer</button>' : ''}</div>`;
+  if (desfazer) el.querySelector('button').onclick = () => { some(); desfazer(); };
+  somePor = setTimeout(some, 6000);
+}
+
+// ---------- Como as coisas são escritas ----------
+const real = c => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const num = (n, casas = 2) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: casas });
+const semMoeda = c => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, useGrouping: false });
+const comoData = d => { const [a, m, x] = d.split('-').map(Number); return new Date(a, m - 1, x); };
+const data = d => comoData(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: d.slice(0, 4) === hoje().slice(0, 4) ? undefined : '2-digit' });
+const dataLonga = d => d === hoje() ? 'Hoje, ' + data(d) : maiuscula(comoData(d).toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }));
+const maiuscula = t => t[0].toUpperCase() + t.slice(1);
+const plural = p => p.endsWith('ão') ? p.slice(0, -2) + 'ões' : p + 's';
+const medida = n => { const m = D.config.medida || 'balaio'; return `${num(n)} ${n === 1 ? m : plural(m)}`; };
+const un = (n, p) => `${num(n)} ${n === 1 || ['kg', 't', 'L'].includes(p.un) ? p.un : plural(p.un)}`;
+const sc = n => `${num(n, 1)} ${n === 1 ? 'saca' : 'sacas'}`;
+const pessoa = id => D.pessoas.find(p => p.id === id);
+const talhao = id => D.talhoes.find(t => t.id === id);
+const produto = id => D.produtos.find(p => p.id === id);
+const TIPOS = { pano: 'Pano', chao: 'Chão', diaria: 'Diária' };
+const VALES = { dinheiro: 'Dinheiro adiantado', alimentacao: 'Alimentação', moradia: 'Moradia', saldo: 'Vale que ficou do acerto anterior' };
+const CUSTOS = ['Combustível', 'Energia e secador', 'Transporte', 'Beneficiamento', 'Manutenção', 'Ferramentas e EPI', 'Encargos e contador', 'Alimentação', 'Outros'];
+
+const icone = (d, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}><path d="${d}"/></svg>`;
+const IC = {
+  panha: 'M4 9h16l-2 11H6zM8 9a4 4 0 0 1 8 0M5 14h14', gente: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6',
+  sacas: 'M8 3h8l-2 4c4 2 6 6 6 9 0 3-2 5-5 5H9c-3 0-5-2-5-5 0-3 2-7 6-9zM10 7h4', adubo: 'M12 21v-9M12 12c0-4 3-7 8-7 0 5-3 7-8 7zM12 15c0-3-3-5-8-5 0 4 3 5 8 5z',
+  contas: 'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6', ajustes: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', antes: 'M15 5l-7 7 7 7', depois: 'M9 5l7 7-7 7',
+};
+
+// A marca do caderno: um risco por balaio, o quinto corta os quatro.
+function riscos(n) {
+  const feixe = k => `<svg viewBox="0 0 ${k === 5 ? 36 : k * 8} 28" style="width:${k === 5 ? 36 : k * 8}px" aria-hidden="true"><path d="${Array.from({ length: Math.min(k, 4) }, (_, i) => `M${4 + i * 8 + (i % 2)} 3l${i % 2 ? -1 : 1} 22`).join('')}${k === 5 ? 'M0 21L34 7' : ''}"/></svg>`;
+  const inteiros = Math.floor(n), mostra = Math.min(inteiros, 30);
+  let s = Array.from({ length: Math.ceil(mostra / 5) }, (_, i) => feixe(Math.min(5, mostra - i * 5))).join('');
+  if (n > inteiros && inteiros < 30) s += '<svg viewBox="0 0 8 28" style="width:8px" aria-hidden="true"><path d="M4 14l1 11"/></svg>';
+  return s;
+}
+
+// ---------- Formulários ----------
+let folhaAtual = null;
+const campoHtml = c => {
+  if (c.tipo === 'check') return `<label class="marca toda"><input type="checkbox" name="${c.n}" ${c.val ? 'checked' : ''}><span>${h(c.rot)}</span></label>`;
+  const v = c.val ?? '', dica = c.dica ? `<small id="d-${c.n}">${h(c.dica)}</small>` : '', liga = c.dica ? `aria-describedby="d-${c.n}"` : '';
+  const texto = c.tipo === 'dinheiro' ? (v ? semMoeda(v) : '') : c.tipo === 'numero' ? (v === '' || v === 0 && !c.zero ? '' : String(v).replace('.', ',')) : v;
+  const e = c.tipo === 'select' ? `<select name="${c.n}" ${liga}>${c.op.map(([k, r]) => `<option value="${h(k)}" ${k === String(v) ? 'selected' : ''}>${h(r)}</option>`).join('')}</select>`
+    : `<input name="${c.n}" value="${h(texto)}" ${liga} autocomplete="off" ${c.lista ? `list="l-${c.n}"` : ''} ${c.tipo === 'data' ? 'type="date"' : c.tipo === 'fone' ? 'type="tel"' : `type="text" ${['dinheiro', 'numero'].includes(c.tipo) ? 'inputmode="decimal"' : 'maxlength="120"'}`}>${c.lista ? `<datalist id="l-${c.n}">${c.lista.map(o => `<option value="${h(o)}">`).join('')}</datalist>` : ''}`;
+  return `<label class="campo ${c.meio ? '' : 'toda'}">${h(c.rot)}${c.tipo === 'dinheiro' ? ' (R$)' : ''}${e}${dica}</label>`;
+};
+function lerCampos(campos, form) {
+  const v = {}, erros = {};
+  for (const c of campos) {
+    const e = form.elements[c.n], txt = c.tipo === 'check' ? '' : e.value.trim();
+    if (c.tipo === 'check') v[c.n] = e.checked;
+    else if (c.tipo === 'dinheiro' || c.tipo === 'numero') {
+      const x = txt === '' ? 0 : c.tipo === 'dinheiro' ? lerDinheiro(txt) : lerNumero(txt);
+      if (!Number.isFinite(x) || x < 0 || x > 1e11) { erros[c.n] = 'Escreva só o número, como 12,50.'; v[c.n] = 0; }
+      else { v[c.n] = x; if (c.obrig && !x) erros[c.n] = 'Preencha com um valor maior que zero.'; }
+    } else { v[c.n] = txt; if ((c.obrig || c.tipo === 'data' && !c.vazia) && !txt) erros[c.n] = 'Preencha este campo.'; }
+  }
+  return { v, erros };
+}
+function abrirForm(f) {
+  folhaAtual = f;
+  const dlg = $('#folha');
+  dlg.innerHTML = `<form class="folha" novalidate><h2 id="folha-titulo">${h(f.titulo)}</h2>${f.texto ? `<p>${h(f.texto)}</p>` : ''}
+    <div class="grade">${(f.campos || []).map(campoHtml).join('')}</div><div class="resumo" aria-live="polite"></div>
+    <div class="acoes"><button class="botao cheio">${h(f.salvar || 'Salvar')}</button>${f.apagar ? '<button type="button" class="botao perigo" data-folha="apagar">Apagar</button>' : ''}<button type="button" class="botao" data-folha="fechar">Cancelar</button></div></form>`;
+  const form = dlg.querySelector('form'), resumir = () => {
+    if (f.mostrar) for (const [n, cond] of Object.entries(f.mostrar)) form.elements[n].closest('label').hidden = !cond(lerCampos(f.campos, form).v);
+    if (f.resumo) dlg.querySelector('.resumo').innerHTML = f.resumo(lerCampos(f.campos, form).v) || '';
+  };
+  form.oninput = resumir; resumir();
+  form.onsubmit = e => {
+    e.preventDefault();
+    const { v, erros } = lerCampos(f.campos || [], form);
+    if (f.checar) Object.assign(erros, Object.fromEntries(Object.entries(f.checar(v) || {}).filter(([k]) => !erros[k])));
+    form.querySelectorAll('.erro-txt').forEach(x => x.remove()); form.querySelectorAll('.erro').forEach(x => x.classList.remove('erro'));
+    const ruins = Object.keys(erros).filter(n => !form.elements[n].closest('label').hidden);
+    if (ruins.length) {
+      ruins.forEach(n => { const l = form.elements[n].closest('label'); l.classList.add('erro'); l.insertAdjacentHTML('beforeend', `<span class="erro-txt" role="alert">${h(erros[n])}</span>`); });
+      form.elements[ruins[0]].focus(); return;
+    }
+    dlg.close(); f.aoSalvar(v);
+  };
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+}
+$('#folha').addEventListener('click', e => {
+  const b = e.target.closest('[data-folha]'), dlg = $('#folha');
+  if (e.target === dlg) return dlg.close();
+  if (b?.dataset.folha === 'fechar') dlg.close();
+  if (b?.dataset.folha === 'apagar') { const f = folhaAtual; dlg.close(); f.apagar(); }
+});
+const linhaRes = (a, b, classe = '') => `<p class="${classe}"><span>${h(a)}</span><span class="num">${h(b)}</span></p>`;
+const alerta = t => `<p class="alerta">${h(t)}</p>`;
+const salvarEm = (lista, x, v, base = {}) => { if (x) Object.assign(x, v); else D[lista].push({ id: novoId(), ...base, ...v }); };
+const tirar = (lista, id) => { D[lista] = D[lista].filter(x => x.id !== id); };
+
+// ---------- Estado da tela ----------
+const ui = { data: hoje(), talhao: '', tipo: 'pano', precos: {}, movs: 15 };
+const chavePreco = () => [ui.data, ui.talhao, ui.tipo, D.safraAtiva].join('|');
+const precoAtual = () => {
+  const lancado = D.panha.some(p => p.safra === D.safraAtiva && p.data === ui.data && p.talhao === ui.talhao && p.tipo === ui.tipo && !p.especial);
+  return lancado ? precoDoDia(D, ui.data, ui.talhao, ui.tipo) : ui.precos[chavePreco()] ?? precoDoDia(D, ui.data, ui.talhao, ui.tipo);
+};
+const nomeSafra = () => D.safras.find(s => s.id === D.safraAtiva).nome;
+const topo = (titulo, resto = '', volta = '') => `<div class="faixa">${volta ? `<a class="redondo" href="${volta}" aria-label="Voltar">${icone(IC.antes)}</a>` : ''}<h1>${h(titulo)}<small>${h([D.config.fazenda, nomeSafra()].filter(Boolean).join(', '))}</small></h1>${volta ? '' : `<a class="redondo" href="#ajustes" aria-label="Ajustes">${icone(IC.ajustes)}</a>`}</div>${resto}`;
+const parte = (titulo, botao = '', texto = '') => `<div class="parte"><div><h2>${h(titulo)}</h2>${texto ? `<p>${h(texto)}</p>` : ''}</div>${botao}</div>`;
+const bot = (acao, rot, id = '', classe = 'pequeno') => `<button type="button" class="botao ${classe}" data-acao="${acao}" ${id ? `data-id="${h(id)}"` : ''}>${h(rot)}</button>`;
+const vazio = t => `<div class="vazio"><p>${h(t)}</p></div>`;
+const linha = (acao, id, titulo, sub, valor, classe = '') => `<button type="button" class="abre lado" data-acao="${acao}" data-id="${h(id)}"><span><strong>${h(titulo)}</strong>${sub ? `<small>${h(sub)}</small>` : ''}</span><span class="num ${classe}">${h(valor)}</span></button>`;
+
+// ---------- Tela: Panha do dia ----------
+function telaPanha() {
+  // Cada dia abre no talhão onde a panha estava.
+  const quando = ui.data + D.safraAtiva;
+  if (ui.abriu !== quando || !talhao(ui.talhao)) {
+    const feitos = daSafra(D, 'panha').filter(p => p.data <= ui.data).sort((a, b) => a.data.localeCompare(b.data)), ult = feitos.at(-1);
+    ui.abriu = quando;
+    if (ult && talhao(ult.talhao)) ui.talhao = ult.talhao; else if (!talhao(ui.talhao)) ui.talhao = D.talhoes[0].id;
+  }
+  const doDia = daSafra(D, 'panha').filter(p => p.data === ui.data), tot = totalPanha(doDia), litros = litrosDe(doDia);
+  $('#topo').innerHTML = topo('Panha do dia', `
+    <div class="dia"><button type="button" class="redondo" data-acao="dia" data-id="-1" aria-label="Dia anterior">${icone(IC.antes)}</button>
+      <label>${h(dataLonga(ui.data))}<input type="date" id="qual-dia" value="${ui.data}" max="${hoje()}" aria-label="Escolher o dia"></label>
+      <button type="button" class="redondo" data-acao="dia" data-id="1" aria-label="Dia seguinte" ${ui.data >= hoje() ? 'disabled' : ''}>${icone(IC.depois)}</button></div>
+    <div class="conta-dia"><p class="grande num">${num(tot.medidas)}<small>${h(tot.medidas === 1 ? D.config.medida : plural(D.config.medida))}</small></p>
+      <dl><dt>Litros</dt><dd class="num">${num(litros)}</dd><dt>Dá perto de</dt><dd class="num">${sc(arred(litros / D.config.litrosSaca, 1))}</dd><dt>Panha</dt><dd class="num">${real(tot.valor)}</dd></dl></div>`);
+  const ativos = D.pessoas.filter(p => p.ativo || doDia.some(x => x.pessoa === p.id)).sort((a, b) => (a.modo === 'diaria') - (b.modo === 'diaria') || a.nome.localeCompare(b.nome, 'pt-BR'));
+  if (!ativos.length) return `${recados()}<div class="vazio"><p>Cadastre quem vai panhar. Depois é só tocar no + a cada ${h(D.config.medida)} medido.</p><div class="botoes">${bot('pessoa', 'Cadastrar panhador', '', 'cheio')}${D.panha.length || D.compras.length || D.despesas.length ? '' : bot('exemplo', 'Ver com dados de exemplo', '', '')}</div></div>`;
+  return `${recados()}<div class="onde"><select id="qual-talhao" aria-label="Talhão">${D.talhoes.map(t => `<option value="${h(t.id)}" ${t.id === ui.talhao ? 'selected' : ''}>${h(t.nome)}</option>`).join('')}</select>
+      <div class="par" role="group" aria-label="Onde o café foi colhido">${['pano', 'chao'].map(t => `<button type="button" data-acao="tipo" data-id="${t}" aria-pressed="${ui.tipo === t}">${TIPOS[t]}</button>`).join('')}</div>
+      <button type="button" class="preco" data-acao="preco"><span>Preço do ${h(D.config.medida)} <b class="num">${precoAtual() ? real(precoAtual()) : 'sem preço'}</b></span><span>Mudar</span></button></div>
+    <ul class="linhas">${ativos.map(p => linhaPanhador(p, doDia.filter(x => x.pessoa === p.id))).join('')}</ul>
+    <div class="botoes solto">${bot('pessoa', 'Cadastrar panhador', '', '')}${doDia.length ? bot('compartilhar-dia', 'Enviar resumo do dia', '', '') : ''}</div>`;
+}
+function linhaPanhador(p, meus) {
+  const aqui = meus.filter(x => x.talhao === ui.talhao && x.tipo === ui.tipo), qtd = arred(soma(aqui, x => x.qtd));
+  const fora = arred(soma(meus.filter(x => ehMedida(x) && !aqui.includes(x)), x => x.qtd)), dias = arred(soma(meus.filter(x => !ehMedida(x)), x => x.qtd));
+  const extra = [fora && `mais ${num(fora)} em outro lugar`, dias && p.modo !== 'diaria' && `${num(dias)} diária`].filter(Boolean).join(', ');
+  const cab = `<span class="cab"><strong>${h(p.nome)}</strong><span class="num">${real(soma(meus, valorPanha))}</span></span>`;
+  if (p.modo === 'diaria') return `<li class="panhador diarista"><button type="button" class="abre" data-acao="lancar" data-id="${h(p.id)}">${cab}<small>${dias ? `${num(dias)} diária` : 'Diarista, sem marcação'}${qtd + fora ? ` e ${medida(qtd + fora)}` : ''}</small></button>
+    <button type="button" class="meia ${dias === 0.5 ? 'dia-ok' : ''}" data-acao="diaria" data-id="${h(p.id)}" data-qtd="0.5" aria-pressed="${dias === 0.5}" aria-label="Meio dia de ${h(p.nome)}">Meio</button>
+    <button type="button" class="mais ${dias === 1 ? 'dia-ok' : ''}" data-acao="diaria" data-id="${h(p.id)}" data-qtd="1" aria-pressed="${dias === 1}" aria-label="Dia inteiro de ${h(p.nome)}">Dia</button></li>`;
+  return `<li class="panhador"><button type="button" class="abre" data-acao="lancar" data-id="${h(p.id)}" aria-label="${h(p.nome)}, ${h(medida(qtd))}. Corrigir">${cab}
+      <span class="riscos">${qtd ? `<b class="num">${num(qtd)}</b>${riscos(qtd)}` : extra ? '' : 'Nenhum ainda'}${extra ? `<span>${h(extra)}</span>` : ''}</span></button>
+    <button type="button" class="meia" data-acao="soma" data-id="${h(p.id)}" data-qtd="0.5" aria-label="Somar meio ${h(D.config.medida)} para ${h(p.nome)}">+½</button>
+    <button type="button" class="mais" data-acao="soma" data-id="${h(p.id)}" data-qtd="1" aria-label="Somar um ${h(D.config.medida)} para ${h(p.nome)}">+1</button></li>`;
+}
+function recados() {
+  if (D.exemplo) return `<div class="recado"><span>Estes são dados de exemplo.</span>${bot('zerar', 'Começar o meu')}</div>`;
+  const passou = D.ultimaCopia ? D.ultimaCopia < somaDias(hoje(), -7) : D.panha.some(p => p.data < somaDias(hoje(), -7));
+  return passou ? `<div class="recado"><span>O caderno só existe neste aparelho. Guarde uma cópia.</span>${bot('copia', 'Fazer cópia')}</div>` : '';
+}
+
+// ---------- Tela: Panhadores ----------
+function telaGente() {
+  const contas = D.pessoas.map(p => ({ p, c: contaDaPessoa(D, p.id), tarde: acertoAtrasado(D, p.id) })), total = soma(contas, x => Math.max(0, x.c.saldo));
+  $('#topo').innerHTML = topo('Panhadores', `<p class="valor-topo num">${real(total)}</p><p class="topo-frase">a acertar com os panhadores</p>`);
+  const lista = (xs) => `<ul class="linhas">${xs.map(({ p, c, tarde }) => `<li><a class="abre lado" href="#gente/${h(p.id)}"><span><strong>${h(p.nome)}</strong><small>${h(p.modo === 'diaria' ? 'Diarista' : 'Por ' + D.config.medida)}${c.panha.length ? `, ${c.dias} ${c.dias === 1 ? 'dia' : 'dias'} em aberto` : ''}</small>${tarde ? '<span class="selo">Pagamento atrasado</span>' : ''}</span><span class="num ${c.saldo < 0 ? 'deve' : ''}">${real(c.saldo)}</span></a></li>`).join('')}</ul>`;
+  const ord = contas.sort((a, b) => a.p.nome.localeCompare(b.p.nome, 'pt-BR')), sim = ord.filter(x => x.p.ativo), nao = ord.filter(x => !x.p.ativo);
+  return `${recados()}<div class="botoes solto">${bot('pessoa', 'Cadastrar panhador', '', 'cheio')}</div>${sim.length ? lista(sim) : vazio('Nenhum panhador cadastrado ainda.')}
+    ${contas.some(x => x.c.saldo < 0) ? '<p class="nota">Valor negativo é vale que passou do que a pessoa já ganhou.</p>' : ''}
+    ${nao.length ? parte('Não estão mais na panha') + lista(nao) : ''}`;
+}
+function telaPessoa(id) {
+  const p = pessoa(id); if (!p) { location.hash = '#gente'; return ''; }
+  const c = contaDaPessoa(D, id), tudo = daSafra(D, 'panha').filter(x => x.pessoa === id), tot = totalPanha(tudo), diasT = new Set(tudo.map(x => x.data)).size;
+  $('#topo').innerHTML = topo(p.nome, `<p class="valor-topo num">${real(c.saldo)}</p><p class="topo-frase">${c.saldo < 0 ? 'adiantado além do que ganhou' : 'a receber no próximo acerto'}</p>
+    <dl class="topo-dl"><dt>Na safra</dt><dd class="num">${medida(tot.medidas)}${tot.diarias ? ` e ${num(tot.diarias)} diárias` : ''}</dd><dt>Ganhou</dt><dd class="num">${real(tot.valor)}</dd>${diasT && tot.medidas ? `<dt>Média por dia</dt><dd class="num">${medida(arred(tot.medidas / Math.max(1, new Set(tudo.filter(ehMedida).map(x => x.data)).size), 1))}</dd>` : ''}</dl>`, '#gente');
+  const dias = [...new Set(c.panha.map(x => x.data))].sort().reverse(), acertos = daSafra(D, 'acertos').filter(a => a.pessoa === id).reverse();
+  return `${acertoAtrasado(D, id) ? '<div class="recado"><span>Há serviço do mês passado sem pagar. O prazo é o quinto dia útil do mês seguinte.</span></div>' : ''}
+    <div class="botoes solto">${bot('acerto', 'Fazer acerto', id, 'cheio')}${bot('vale', 'Dar vale', id, '')}${bot('pessoa', 'Editar cadastro', id, '')}${p.fone ? `<a class="botao" href="tel:${h(p.fone.replace(/[^\d+]/g, ''))}">Ligar</a>` : ''}</div>
+    ${parte('Serviço em aberto')}${dias.length ? `<ul class="linhas">${dias.map(d => { const x = c.panha.filter(y => y.data === d); return `<li>${linha('ir-dia', d, dataLonga(d), x.map(y => `${y.tipo === 'diaria' ? num(y.qtd) + ' diária' : medida(y.qtd) + ' a ' + real(y.preco)}, ${talhao(y.talhao)?.nome || ''}`).join('; '), real(soma(x, valorPanha)))}</li>`; }).join('')}</ul>` : vazio(acertos.length ? 'Nenhum serviço novo depois do último acerto.' : 'Nenhum serviço anotado ainda.')}
+    ${c.vales.some(v => v.valor < 0) ? parte('Ficou do acerto anterior') + `<ul class="linhas">${c.vales.filter(v => v.valor < 0).map(v => `<li><span class="abre lado"><span><strong>Falta pagar</strong><small>${data(v.data)}</small></span><span class="num">${real(-v.valor)}</span></span></li>`).join('')}</ul>` : ''}
+    ${c.vales.some(v => v.valor > 0) ? parte('Vales a descontar') + `<ul class="linhas">${c.vales.filter(v => v.valor > 0).map(v => `<li>${linha('editar-vale', v.id, VALES[v.tipo], data(v.data), '− ' + real(v.valor), 'deve')}</li>`).join('')}</ul>` : ''}
+    ${acertos.length ? parte('Acertos feitos') + `<ul class="linhas">${acertos.map(a => `<li>${linha('recibo', a.id, data(a.data), `Serviço até ${data(a.ate)}${a.forma ? ', ' + a.forma : ''}`, real(a.liquido))}</li>`).join('')}</ul>` : ''}`;
+}
+
+// ---------- Tela: Sacas ----------
+function telaSacas() {
+  const r = resumoSacas(D), lotes = [...daSafra(D, 'lotes')].sort((a, b) => b.data.localeCompare(a.data)), vendas = [...daSafra(D, 'vendas')].sort((a, b) => b.data.localeCompare(a.data));
+  $('#topo').innerHTML = topo('Sacas', `<p class="grande num" style="margin-top:12px">${num(r.guardadas, 1)}<small>${r.guardadas === 1 ? 'saca guardada' : 'sacas guardadas'}</small></p>
+    <p class="topo-frase">${r.rendimento ? `Cada saca de 60 kg está saindo com ${num(r.rendimento)} litros da roça` : `Estimativa de ${num(D.config.litrosSaca)} litros da roça por saca de 60 kg`}</p>`);
+  const tal = D.talhoes.map(t => ({ t, r: resumoTalhao(D, t.id) })).filter(x => x.r.litros || x.r.panha || x.r.adubo);
+  return `${recados()}<ol class="caminho" style="margin:0;padding-left:0;list-style:none"><li><b class="num">${num(r.litros, 0)}</b><span>litros colhidos</span></li><li><b class="num">${num(r.estimadas, 1)}</b><span>sacas estimadas</span></li><li><b class="num">${num(r.prontas, 1)}</b><span>sacas prontas</span></li><li><b class="num">${num(r.vendidas, 1)}</b><span>sacas vendidas</span></li></ol>
+    ${r.guardadas < 0 ? '<div class="recado"><span>Há mais sacas vendidas do que prontas. Confira os lotes.</span></div>' : ''}
+    ${parte('Lotes prontos', bot('lote', 'Novo lote'), 'Café já seco e beneficiado')}${lotes.length ? `<ul class="linhas">${lotes.map(l => `<li>${linha('lote', l.id, l.nome || 'Lote', [data(l.data), talhao(l.talhao)?.nome, l.bebida && 'bebida ' + l.bebida.toLowerCase(), l.local].filter(Boolean).join(', '), sc(l.sacas))}</li>`).join('')}</ul>` : vazio('Quando o café voltar da máquina, anote aqui quantas sacas de 60 kg deu.')}
+    ${parte('Vendas', bot('venda', 'Nova venda'), r.precoMedio ? `Preço médio de ${real(r.precoMedio)} por saca` : '')}${vendas.length ? `<ul class="linhas">${vendas.map(v => `<li>${linha('venda', v.id, `${sc(v.sacas)}${v.comprador ? ' para ' + v.comprador : ''}`, `${data(v.data)}, ${real(v.preco)} a saca, ${v.pago ? 'recebida' : 'a receber'}`, real(liquidoVenda(v)), v.pago ? 'entra' : '')}</li>`).join('')}</ul>` : vazio('Nenhuma venda nesta safra.')}
+    ${tal.length ? parte('Por talhão') + `<div class="tabela" tabindex="0" role="region" aria-label="Produção por talhão"><table><thead><tr><th>Talhão</th><th>Sacas est.</th><th>Sacas/ha</th><th>Panha</th><th>Adubo</th></tr></thead><tbody>${tal.map(({ t, r }) => `<tr><td>${h(t.nome)}<small>${medida(r.medidas)}</small></td><td class="num">${num(r.sacas, 1)}</td><td class="num">${r.porHa ? num(r.porHa, 1) : 'sem área'}</td><td class="num">${real(r.panha)}</td><td class="num">${real(r.adubo)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+
+// ---------- Tela: Adubo ----------
+function telaAdubo() {
+  const compras = [...daSafra(D, 'compras')].sort((a, b) => b.data.localeCompare(a.data)), feitas = compras.filter(c => !c.cotacao), usos = [...daSafra(D, 'aplicacoes')].sort((a, b) => b.data.localeCompare(a.data));
+  const total = soma(feitas, totalCompra), kg = soma(feitas, c => kgCompra(D, c));
+  $('#topo').innerHTML = topo('Adubo e produtos', `<p class="valor-topo num">${real(total)}</p><p class="topo-frase">comprados nesta safra${kg ? `, ${num(kg, 0)} kg` : ''}</p>`);
+  const guardado = D.produtos.map(p => ({ p, e: estoque(D, p.id) })).filter(x => x.e.comprado || x.e.usado);
+  const comp = compras.filter(c => precoKg(D, c)).map(c => ({ c, p: produto(c.produto), kg: precoKg(D, c), nut: precoNutriente(D, c) })).sort((a, b) => (a.nut || Infinity) - (b.nut || Infinity) || a.kg - b.kg);
+  const melhor = comp.filter(x => x.nut).length > 1 ? comp[0].c.id : '';
+  return `${recados()}<div class="botoes solto">${bot('compra', 'Anotar compra', '', 'cheio')}${bot('cotacao', 'Anotar cotação', '', '')}</div>
+    ${parte('Guardado no barracão', D.produtos.length ? bot('aplicar', 'Usei na lavoura') : '')}${guardado.length ? `<ul class="linhas">${guardado.map(({ p, e }) => `<li>${linha('produto', p.id, p.nome, `Comprou ${un(e.comprado, p)}, usou ${num(e.usado)}`, un(e.saldo, p), e.saldo < 0 ? 'deve' : '')}</li>`).join('')}</ul>` : vazio('Anote a primeira compra e o estoque aparece aqui.')}
+    ${comp.length > 1 ? parte('Comparar preços', '', 'Já com o frete. O nutriente é a soma de N, P e K.') + `<div class="tabela" tabindex="0" role="region" aria-label="Comparação de preços"><table><thead><tr><th>Produto</th><th>Kg do produto</th><th>Kg do nutriente</th></tr></thead><tbody>${comp.map(x => `<tr><td>${h(x.p.nome)} ${x.c.id === melhor ? '<span class="selo">Mais barato</span>' : ''}<small>${h([x.c.fornecedor, x.c.cotacao ? 'cotação' : 'comprado', data(x.c.data)].filter(Boolean).join(', '))}</small></td><td class="num">${real(x.kg)}</td><td class="num">${x.nut ? real(x.nut) : 'não tem'}</td></tr>`).join('')}</tbody></table></div><p class="nota">Compare produtos parecidos: ureia só tem nitrogênio, e a lavoura pede o que a análise de solo mostrar.</p>` : ''}
+    ${compras.some(c => c.cotacao) ? parte('Cotações') + `<ul class="linhas">${compras.filter(c => c.cotacao).map(c => `<li>${linha('compra', c.id, produto(c.produto).nome, `${un(c.qtd, produto(c.produto))} a ${real(c.unitario)}${c.fornecedor ? ', ' + c.fornecedor : ''}`, real(totalCompra(c)))}${bot('comprei', 'Comprei', c.id)}</li>`).join('')}</ul>` : ''}
+    ${feitas.length ? parte('Compras') + `<ul class="linhas">${feitas.map(c => `<li>${linha('compra', c.id, produto(c.produto).nome, `${data(c.data)}, ${un(c.qtd, produto(c.produto))} a ${real(c.unitario)}${c.fornecedor ? ', ' + c.fornecedor : ''}, ${c.pago ? 'paga' : 'a pagar'}`, real(totalCompra(c)))}</li>`).join('')}</ul>` : ''}
+    ${usos.length ? parte('Usado na lavoura') + `<ul class="linhas">${usos.map(a => `<li>${linha('aplicar', a.id, produto(a.produto).nome, `${data(a.data)}, ${talhao(a.talhao)?.nome || ''}`, un(a.qtd, produto(a.produto)))}</li>`).join('')}</ul>` : ''}`;
+}
+
+// ---------- Tela: Contas ----------
+function telaContas() {
+  const c = resumoContas(D), { pagar, receber } = pendencias(D), mov = movimentos(D), maior = c.categorias[0]?.[1] || 1;
+  $('#topo').innerHTML = topo('Contas da safra', `<p class="valor-topo num">${real(c.resultado)}</p><p class="topo-frase">${c.resultado < 0 ? 'ainda falta para a safra se pagar' : 'de sobra na safra, contando o que falta pagar e receber'}</p>
+    <dl class="topo-dl"><dt>Entrou</dt><dd class="num">${real(c.entrou)}</dd><dt>Saiu</dt><dd class="num">${real(c.saiu)}</dd><dt>A receber</dt><dd class="num">${real(c.aReceber)}</dd><dt>A pagar</dt><dd class="num">${real(c.aPagar)}</dd></dl>`);
+  const abre = (x, valor, classe) => x.ref[0] === 'pessoa' ? `<a class="abre lado" href="#gente/${h(x.ref[1])}"><span><strong>${h(x.desc)}</strong></span><span class="num ${classe}">${valor}</span></a>`
+    : linha(({ vale: 'editar-vale', acerto: 'recibo' })[x.ref[0]] || x.ref[0], x.ref[1], x.desc, x.data ? `${data(x.data)}, ${x.cat.toLowerCase()}` : x.vence ? `${x.vence < hoje() ? 'Venceu' : 'Vence'} em ${data(x.vence)}` : 'Sem data marcada', valor, classe);
+  const pend = (x, rot, classe) => `<li>${abre(x, real(x.valor), x.vence && x.vence < hoje() ? 'deve' : classe)}${x.ref[0] === 'pessoa' ? '' : `<button type="button" class="botao pequeno" data-acao="quitar" data-id="${h(x.ref[1])}" data-lista="${x.ref[0]}s">${rot}</button>`}</li>`;
+  return `${recados()}<div class="botoes solto">${bot('despesa', 'Anotar despesa', '', 'cheio')}${bot('venda', 'Anotar venda', '', '')}</div>
+    ${c.categorias.length ? parte('Para onde foi o dinheiro', '', c.porSaca ? `${real(c.porSaca)} de custo por saca ${c.baseReal ? 'pronta' : 'estimada'}` : '') + `<ul class="barras">${c.categorias.map(([n, v]) => `<li title="${h(n)}: ${real(v)}, ${num(v / c.custo * 100, 0)}% do custo"><div><span>${h(n)}</span><b class="num">${real(v)}</b></div><i style="width:${(v / maior * 100).toFixed(1)}%"></i></li>`).join('')}</ul>` : ''}
+    ${pagar.length ? parte('A pagar') + `<ul class="linhas">${pagar.map(x => pend(x, 'Paguei', '')).join('')}</ul>` : ''}
+    ${receber.length ? parte('A receber') + `<ul class="linhas">${receber.map(x => pend(x, 'Recebi', 'entra')).join('')}</ul>` : ''}
+    ${parte('Entradas e saídas', mov.length ? bot('planilha-caixa', 'Baixar planilha') : '')}${mov.length ? `<ul class="linhas">${mov.slice(0, ui.movs).map(m => `<li>${abre(m, (m.valor > 0 ? '+ ' : '− ') + real(Math.abs(m.valor)), m.valor > 0 ? 'entra' : '')}</li>`).join('')}</ul>${mov.length > ui.movs ? `<div class="botoes solto">${bot('mais-movs', 'Mostrar mais', '', '')}</div>` : ''}` : vazio('Vales, acertos, compras, despesas e vendas pagas aparecem aqui sozinhos.')}`;
+}
+
+// ---------- Tela: Ajustes ----------
+function telaAjustes() {
+  $('#topo').innerHTML = topo('Ajustes', '', '#panha'); const c = D.config;
+  return `${recados()}${parte('Safra')}<ul class="linhas">${D.safras.map(s => `<li>${linha('safra', s.id, s.nome, s.id === D.safraAtiva ? 'Aberta agora' : 'Toque para abrir', '')}</li>`).join('')}</ul><div class="botoes solto">${bot('nova-safra', 'Começar outra safra', '', '')}</div>
+    ${parte('Talhões', bot('talhao', 'Novo talhão'))}<ul class="linhas">${D.talhoes.map(t => `<li>${linha('talhao', t.id, t.nome, [t.ha && num(t.ha) + ' ha', t.pes && num(t.pes) + ' pés', t.variedade].filter(Boolean).join(', '), t.preco ? real(t.preco) : '')}</li>`).join('')}</ul>
+    ${parte('Medidas e preços', bot('config', 'Mudar'))}<ul class="linhas"><li><span class="abre lado">Fazenda<span>${h(c.fazenda || 'sem nome')}</span></span></li><li><span class="abre lado">Medida da panha<span>${h(c.medida)} de ${num(c.litrosMedida)} litros</span></span></li><li><span class="abre lado">Preço de costume<span class="num">${real(c.preco)}</span></span></li><li><span class="abre lado">Litros da roça por saca<span class="num">${num(c.litrosSaca)}</span></span></li><li><span class="abre lado">Salário mínimo<span class="num">${real(c.salarioMinimo)}</span></span></li></ul>
+    ${parte('Cópia de segurança', '', D.ultimaCopia ? `Última em ${data(D.ultimaCopia)}` : 'Nenhuma feita ainda')}<div class="botoes solto">${bot('copia', 'Fazer cópia', '', 'cheio')}<label class="botao">Restaurar cópia<input type="file" id="restaurar" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${bot('planilha-panha', 'Planilha da panha', '', '')}</div>
+    <p class="nota">Tudo fica só neste aparelho e funciona sem internet. Se perder o celular ou limpar os dados do navegador, só a cópia traz o caderno de volta.</p>
+    <p class="nota">O app soma a produção e os vales, e quem paga escreve o valor do acerto. Registro, INSS, FGTS, férias e 13º ficam com o contador ou o sindicato rural.</p>
+    <div class="botoes solto">${bot('zerar', 'Apagar tudo e recomeçar', '', 'perigo')}</div>`;
+}
+
+// ---------- Desenhar ----------
+const TELAS = { panha: telaPanha, gente: telaGente, sacas: telaSacas, adubo: telaAdubo, contas: telaContas, ajustes: telaAjustes };
+const ABAS = [['panha', 'Panha'], ['gente', 'Panhadores'], ['sacas', 'Sacas'], ['adubo', 'Adubo'], ['contas', 'Contas']];
+let telaAntes = '';
+function desenhar() {
+  const [aba, id] = (location.hash.slice(1) || 'panha').split('/'), nome = TELAS[aba] ? aba : 'panha';
+  const foco = document.activeElement?.dataset?.acao ? { ...document.activeElement.dataset } : null;
+  $('#tela').innerHTML = nome === 'gente' && id ? telaPessoa(id) : TELAS[nome]();
+  $('#abas').innerHTML = ABAS.map(([k, r]) => `<a class="aba" href="#${k}" ${k === nome ? 'aria-current="page"' : ''}>${icone(IC[k])}${r}</a>`).join('');
+  if (telaAntes !== location.hash) { scrollTo(0, 0); telaAntes = location.hash; }
+  else if (foco) [...document.querySelectorAll('[data-acao]')].find(e => e.dataset.acao === foco.acao && e.dataset.id === foco.id && e.dataset.qtd === foco.qtd)?.focus({ preventScroll: true });
+}
+addEventListener('hashchange', () => { if (location.hash === '#tela') return; if ($('#folha').open) $('#folha').close(); ui.movs = 15; desenhar(); });
+
+// ---------- Ações ----------
+const opTalhao = () => D.talhoes.map(t => [t.id, t.nome]);
+const usados = (lista, campo) => [...new Set(D[lista].map(x => x[campo]).filter(Boolean))];
+const travado = () => avisar('Já entrou em um acerto. Para mudar, desfaça o acerto primeiro.');
+const pagoCampos = (x, rot) => [{ n: 'pago', rot, tipo: 'check', val: x ? x.pago : true }, { n: 'pagoEm', rot: 'Em que dia', tipo: 'data', val: x?.pagoEm || hoje(), meio: true, vazia: true }, { n: 'vence', rot: 'Para quando', tipo: 'data', val: x?.vence || '', meio: true, vazia: true }];
+const pagoMostrar = { pagoEm: v => v.pago, vence: v => !v.pago };
+
+const ACOES = {
+  dia(id) { const d = somaDias(ui.data, +id); if (d <= hoje()) { ui.data = d; desenhar(); } },
+  'ir-dia'(d) { ui.data = d; location.hash = '#panha'; },
+  tipo(t) { ui.tipo = t; desenhar(); },
+  soma(id, e) {
+    const qtd = +e.dataset.qtd, preco = precoAtual();
+    if (!preco) return ACOES.preco();
+    mudar(() => somarPanha(D, { data: ui.data, pessoa: id, talhao: ui.talhao, tipo: ui.tipo, qtd, preco }), `${qtd === 1 ? 'Mais 1' : 'Mais meio'} ${D.config.medida} para ${pessoa(id).nome}`);
+    navigator.vibrate?.(30);
+  },
+  diaria(id, e) {
+    const p = pessoa(id), qtd = +e.dataset.qtd, meus = D.panha.filter(x => x.safra === D.safraAtiva && x.pessoa === id && x.data === ui.data && x.tipo === 'diaria');
+    if (meus.some(x => x.acerto)) return travado();
+    if (!p.diaria) return ACOES.pessoa(id);
+    const tira = arred(soma(meus, x => x.qtd)) === qtd;
+    mudar(() => { D.panha = D.panha.filter(x => !meus.includes(x)); if (!tira) definirPanha(D, { data: ui.data, pessoa: id, talhao: ui.talhao, tipo: 'diaria', qtd, preco: p.diaria }); }, `${tira ? 'Diária retirada de' : qtd === 1 ? 'Dia inteiro para' : 'Meio dia para'} ${p.nome}`);
+  },
+  preco() {
+    const atual = precoAtual(), k = chavePreco(), { data: dia, talhao: t, tipo } = ui;
+    const abertos = () => D.panha.filter(p => p.safra === D.safraAtiva && p.data === dia && p.talhao === t && p.tipo === tipo && !p.especial && !p.acerto);
+    abrirForm({ titulo: `Preço do ${D.config.medida}`, texto: `${talhao(t).nome}, ${TIPOS[tipo].toLowerCase()}, ${data(dia)}`, salvar: 'Mudar preço',
+      campos: [{ n: 'preco', rot: `Valor por ${D.config.medida}`, tipo: 'dinheiro', val: atual, obrig: true }, ...(tipo === 'pano' ? [{ n: 'fica', rot: 'Usar também nos próximos dias neste talhão', tipo: 'check', val: true }] : [])],
+      resumo: () => abertos().length ? linhaRes('Lançamentos deste dia que mudam junto', abertos().length) : '',
+      aoSalvar: v => mudar(() => { abertos().forEach(p => { p.preco = v.preco; }); ui.precos[k] = v.preco; if (v.fica) talhao(t).preco = v.preco; }, `Preço mudou para ${real(v.preco)}`) });
+  },
+  lancar(id) {
+    const p = pessoa(id), dia = ui.data, t = ui.talhao, tipo = ui.tipo, preco = precoAtual();
+    const meus = D.panha.filter(x => x.safra === D.safraAtiva && x.pessoa === id && x.data === dia && !x.acerto), aqui = meus.filter(x => x.talhao === t && x.tipo === tipo), dias = meus.filter(x => x.tipo === 'diaria');
+    const acertado = D.panha.some(x => x.safra === D.safraAtiva && x.pessoa === id && x.data === dia && x.acerto);
+    abrirForm({ titulo: p.nome, texto: `${dataLonga(dia)}. ${talhao(t).nome}, ${TIPOS[tipo].toLowerCase()}.${acertado ? ' Parte deste dia já foi acertada e não muda aqui.' : ''}`,
+      campos: [{ n: 'qtd', rot: maiuscula(plural(D.config.medida)), tipo: 'numero', val: arred(soma(aqui, x => x.qtd)), meio: true }, { n: 'preco', rot: 'Valor de cada', tipo: 'dinheiro', val: aqui.at(-1)?.preco ?? preco, meio: true },
+        { n: 'dias', rot: 'Diária', tipo: 'select', val: String(arred(soma(dias, x => x.qtd))), op: [['0', 'Nenhuma'], ['0.5', 'Meio dia'], ['1', 'Dia inteiro']], meio: true }, { n: 'diaria', rot: 'Valor da diária', tipo: 'dinheiro', val: dias.at(-1)?.preco ?? p.diaria, meio: true }],
+      checar: v => ({ ...(v.qtd && !v.preco && { preco: 'Diga quanto vale.' }), ...(+v.dias && !v.diaria && { diaria: 'Diga quanto vale a diária.' }) }),
+      resumo: v => linhaRes('Ganho neste lançamento', real(Math.round(v.qtd * v.preco) + Math.round(+v.dias * v.diaria)), 'total'),
+      aoSalvar: v => mudar(() => {
+        definirPanha(D, { data: dia, pessoa: id, talhao: t, tipo, qtd: v.qtd, preco: v.preco, especial: v.preco !== preco });
+        const onde = dias[0]?.talhao || t; D.panha = D.panha.filter(x => !dias.includes(x));
+        if (+v.dias) definirPanha(D, { data: dia, pessoa: id, talhao: onde, tipo: 'diaria', qtd: +v.dias, preco: v.diaria });
+      }, `Dia de ${p.nome} corrigido`) });
+  },
+  'compartilhar-dia'() {
+    const x = daSafra(D, 'panha').filter(p => p.data === ui.data), t = totalPanha(x);
+    const linhas = [...new Set(x.map(p => p.pessoa))].map(id => { const m = totalPanha(x.filter(p => p.pessoa === id)); return `${pessoa(id).nome}: ${[m.medidas && medida(m.medidas), m.diarias && num(m.diarias) + ' diária'].filter(Boolean).join(' e ')}, ${real(m.valor)}`; }).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    compartilhar(`Panha de ${data(ui.data)}\n${linhas.join('\n')}\n\nTotal: ${medida(t.medidas)}${t.diarias ? ` e ${num(t.diarias)} diárias` : ''}, ${real(t.valor)}`);
+  },
+
+  pessoa(id) {
+    const p = pessoa(id), usa = p && ['panha', 'vales', 'acertos'].some(l => D[l].some(x => x.pessoa === id));
+    abrirForm({ titulo: p ? 'Editar cadastro' : 'Cadastrar panhador',
+      campos: [{ n: 'nome', rot: 'Nome', val: p?.nome, obrig: true }, { n: 'modo', rot: 'Recebe por', tipo: 'select', val: p?.modo || 'medida', op: [['medida', maiuscula(D.config.medida)], ['diaria', 'Diária']], meio: true }, { n: 'diaria', rot: 'Valor da diária', tipo: 'dinheiro', val: p?.diaria, meio: true },
+        { n: 'fone', rot: 'Telefone', tipo: 'fone', val: p?.fone, meio: true }, { n: 'pix', rot: 'Chave Pix', val: p?.pix, meio: true }, { n: 'cpf', rot: 'CPF', val: p?.cpf, dica: 'Se preencher, sai no recibo.' }, ...(p ? [{ n: 'ativo', rot: 'Está na panha', tipo: 'check', val: p.ativo }] : [])],
+      checar: v => ({ ...(v.modo === 'diaria' && !v.diaria && { diaria: 'Diga quanto vale o dia.' }), ...(D.pessoas.some(x => x.id !== id && x.nome.toLowerCase() === v.nome.toLowerCase()) && { nome: 'Já existe alguém com esse nome. Acrescente o sobrenome ou apelido.' }) }),
+      aoSalvar: v => mudar(() => salvarEm('pessoas', p, v, { ativo: true }), p ? 'Cadastro salvo' : `${v.nome} entrou no caderno`),
+      apagar: p && !usa ? () => { mudar(() => tirar('pessoas', id), `${p.nome} saiu do caderno`); location.hash = '#gente'; } : null });
+  },
+  vale(id, e, v0) {
+    const p = pessoa(id || v0.pessoa);
+    abrirForm({ titulo: v0 ? 'Editar vale' : `Vale para ${p.nome}`, salvar: v0 ? 'Salvar' : 'Dar vale',
+      campos: [{ n: 'valor', rot: 'Valor', tipo: 'dinheiro', val: v0?.valor, obrig: true, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: v0?.data || hoje(), meio: true }, { n: 'tipo', rot: 'O que foi', tipo: 'select', val: v0?.tipo || 'dinheiro', op: ['dinheiro', 'alimentacao', 'moradia'].map(k => [k, VALES[k]]), dica: 'Luva, bota, pano e outras ferramentas não podem ser descontados. Anote como despesa em Contas.' }],
+      resumo: v => { const lim = v.data && passaDoLimite(D, { pessoa: p.id, data: v.data, tipo: v.tipo, valor: v.valor, id: v0?.id }), s = contaDaPessoa(D, p.id).saldo + (v0?.valor || 0) - v.valor; return linhaRes(s < 0 ? 'Fica devendo' : 'Fica a receber', real(Math.abs(s))) + (lim ? alerta(`Passa do limite de ${real(lim)} por mês para esse desconto.`) : ''); },
+      aoSalvar: v => mudar(() => salvarEm('vales', v0, v, { safra: D.safraAtiva, pessoa: p.id }), `Vale de ${real(v.valor)} para ${p.nome}`),
+      apagar: v0 ? () => mudar(() => tirar('vales', v0.id), 'Vale apagado') : null });
+  },
+  'editar-vale'(id) { const v = D.vales.find(x => x.id === id); if (v.acerto || v.tipo === 'saldo') return travado(); ACOES.vale('', null, v); },
+  acerto(id) {
+    const p = pessoa(id), conta = ate => contaDaPessoa(D, id, D.safraAtiva, ate), nada = c => !c.panha.length && c.saldo <= 0;
+    if (nada(conta())) return avisar(`${p.nome} não tem serviço em aberto.`);
+    abrirForm({ titulo: `Acerto com ${p.nome}`, texto: p.pix ? `Pix: ${p.pix}` : '', salvar: 'Fechar acerto',
+      campos: [{ n: 'pagar', rot: 'Quanto vai pagar', tipo: 'dinheiro' }, { n: 'ate', rot: 'Serviço até', tipo: 'data', val: hoje(), meio: true }, { n: 'data', rot: 'Pago em', tipo: 'data', val: hoje(), meio: true }, { n: 'forma', rot: 'Forma', tipo: 'select', val: 'Pix', op: ['Pix', 'Dinheiro', 'Transferência', 'Cheque'].map(x => [x, x]) }],
+      checar: v => { if (!v.ate) return {}; const c = conta(v.ate); return nada(c) ? { ate: 'Não há serviço em aberto até esse dia.' } : c.saldo > 0 && !v.pagar ? { pagar: 'Escreva o valor que vai pagar.' } : {}; },
+      resumo: v => { if (!v.ate) return ''; const c = conta(v.ate), t = totalPanha(c.panha), antes = -soma(c.vales.filter(x => x.valor < 0), x => x.valor), vales = c.desconto + antes, dif = v.pagar - c.saldo;
+        return (c.panha.length ? linhaRes([t.medidas && medida(t.medidas), t.diarias && num(t.diarias) + ' diárias'].filter(Boolean).join(' e ') + ` em ${c.dias} ${c.dias === 1 ? 'dia' : 'dias'}`, real(c.bruto)) : '') + (antes ? linhaRes('Ficou do acerto anterior', real(antes)) : '') + (vales ? linhaRes('Vales', '− ' + real(vales)) : '')
+          + linhaRes('Pela conta dá', real(Math.max(0, c.saldo)), 'total')
+          + (c.saldo < 0 ? linhaRes('Vale que fica para o próximo', real(v.pagar - c.saldo)) : v.pagar && dif < 0 ? linhaRes('Falta pagar no próximo acerto', real(-dif)) : dif > 0 ? linhaRes('Pago a mais', real(dif)) : '')
+          + (c.falta > Math.max(0, dif) ? alerta(`Para empregado, a lei garante ao menos ${real(minimoPorDia(D))} por dia de serviço. A produção ficou ${real(c.falta)} abaixo.`) : ''); },
+      aoSalvar: v => { let a; mudar(() => { a = fazerAcerto(D, { pessoa: id, ...v }); }, `Acerto de ${real(v.pagar)} fechado`); ACOES.recibo(a.id); } });
+  },
+  recibo(id) {
+    const a = D.acertos.find(x => x.id === id), p = pessoa(a.pessoa), txt = textoRecibo(a, p), dlg = $('#folha');
+    dlg.innerHTML = `<div class="folha"><h2 id="folha-titulo">Recibo de ${h(p.nome)}</h2><p class="recibo">${h(txt)}</p><div class="acoes"><button type="button" class="botao cheio" data-r="enviar">Enviar</button><button type="button" class="botao" data-r="imprimir">Imprimir para assinar</button>${podeDesfazer(D, id) ? '<button type="button" class="botao perigo" data-r="desfazer">Desfazer acerto</button>' : ''}<button type="button" class="botao" data-folha="fechar">Fechar</button></div></div>`;
+    dlg.querySelector('.folha').onclick = e => {
+      const r = e.target.dataset.r;
+      if (r === 'enviar') compartilhar(txt);
+      if (r === 'imprimir') { papelRecibo(a, p); print(); }
+      if (r === 'desfazer') { dlg.close(); mudar(() => desfazerAcerto(D, id), 'Acerto desfeito'); }
+    };
+    if (!dlg.open) dlg.showModal();
+  },
+
+  lote(id) {
+    const l = D.lotes.find(x => x.id === id);
+    abrirForm({ titulo: l ? 'Editar lote' : 'Novo lote', campos: [{ n: 'sacas', rot: 'Sacas de 60 kg', tipo: 'numero', val: l?.sacas, obrig: true, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: l?.data || hoje(), meio: true }, { n: 'nome', rot: 'Nome do lote', val: l?.nome ?? `Lote ${daSafra(D, 'lotes').length + 1}`, obrig: true, meio: true }, { n: 'talhao', rot: 'Talhão', tipo: 'select', val: l?.talhao || '', op: [['', 'Misturado'], ...opTalhao()], meio: true },
+      { n: 'litros', rot: 'Litros da roça que entraram', tipo: 'numero', val: l?.litros, dica: 'Se souber, o app mostra quantos litros dão uma saca na sua lavoura.' }, { n: 'bebida', rot: 'Bebida', tipo: 'select', val: l?.bebida || '', op: [['', 'Não provado'], ...['Estritamente mole', 'Mole', 'Apenas mole', 'Dura', 'Riada', 'Rio'].map(x => [x, x])], meio: true }, { n: 'local', rot: 'Onde está', val: l?.local, meio: true, lista: [...new Set(['Tulha', 'Cooperativa', 'Armazém', ...usados('lotes', 'local')])] }],
+      resumo: v => v.sacas && v.litros ? linhaRes('Rendimento', `${num(v.litros / v.sacas, 0)} litros por saca`) : '',
+      aoSalvar: v => mudar(() => salvarEm('lotes', l, v, { safra: D.safraAtiva }), `${v.nome} com ${sc(v.sacas)}`), apagar: l ? () => mudar(() => tirar('lotes', id), 'Lote apagado') : null });
+  },
+  venda(id) {
+    const x = D.vendas.find(y => y.id === id), livre = arred(resumoSacas(D).guardadas + (x?.sacas || 0));
+    abrirForm({ titulo: x ? 'Editar venda' : 'Nova venda', campos: [{ n: 'sacas', rot: 'Sacas', tipo: 'numero', val: x?.sacas, obrig: true, meio: true }, { n: 'preco', rot: 'Preço da saca', tipo: 'dinheiro', val: x?.preco, obrig: true, meio: true }, { n: 'comprador', rot: 'Comprador', val: x?.comprador, meio: true, lista: usados('vendas', 'comprador') }, { n: 'data', rot: 'Dia da venda', tipo: 'data', val: x?.data || hoje(), meio: true },
+      { n: 'funrural', rot: 'Funrural e Senar (%)', tipo: 'numero', val: x?.funrural ?? D.config.funrural, zero: true, meio: true }, { n: 'outros', rot: 'Outros descontos', tipo: 'dinheiro', val: x?.outros, meio: true }, ...pagoCampos(x, 'Já recebi')], mostrar: pagoMostrar,
+      checar: v => v.funrural > 100 ? { funrural: 'A porcentagem vai até 100.' } : liquidoVenda(v) < 0 ? { outros: 'O desconto passa do valor da venda.' } : {},
+      resumo: v => linhaRes('Venda', real(Math.round(v.sacas * v.preco))) + linhaRes('Descontos', '− ' + real(descontoVenda(v))) + linhaRes('Recebe', real(liquidoVenda(v)), 'total') + (v.sacas > livre ? alerta(`Só há ${sc(Math.max(0, livre))} prontas. Confira se falta anotar um lote.`) : ''),
+      aoSalvar: v => mudar(() => salvarEm('vendas', x, v, { safra: D.safraAtiva }), `Venda de ${sc(v.sacas)} anotada`), apagar: x ? () => mudar(() => tirar('vendas', id), 'Venda apagada') : null });
+  },
+
+  produto(id, e, depois) {
+    const p = produto(id), usa = p && ['compras', 'aplicacoes'].some(l => D[l].some(x => x.produto === id));
+    abrirForm({ titulo: p ? 'Editar produto' : 'Novo produto', texto: depois ? 'Cadastre o produto uma vez. Depois é só escolher na lista.' : '',
+      campos: [{ n: 'nome', rot: 'Nome', val: p?.nome, obrig: true, dica: 'Com a fórmula no nome, como 20-05-20, o app já preenche N, P e K.', lista: ['NPK 20-05-20', 'NPK 20-00-20', 'Ureia', 'Cloreto de potássio', 'Superfosfato simples', 'Calcário', 'Gesso agrícola'] }, { n: 'tipo', rot: 'Tipo', tipo: 'select', val: p?.tipo || 'Adubo', op: ['Adubo', 'Adubo foliar', 'Calcário e gesso', 'Defensivo', 'Esterco e orgânico', 'Outro'].map(x => [x, x]) },
+        { n: 'un', rot: 'Compra em', tipo: 'select', val: p?.un || 'saco', op: [['saco', 'Saco'], ['big bag', 'Big bag'], ['t', 'Tonelada'], ['kg', 'Quilo'], ['L', 'Litro'], ['galão', 'Galão'], ['unidade', 'Unidade']], meio: true }, { n: 'kg', rot: 'Kg em cada um', tipo: 'numero', val: p ? p.kg : 50, meio: true },
+        ...['n', 'p', 'k'].map((k, i) => ({ n: k, rot: ['N (%)', 'P (%)', 'K (%)'][i], tipo: 'numero', val: p?.[k], meio: true }))],
+      checar: v => pontosNPK(v) > 100 ? { n: 'A soma de N, P e K passa de 100%.' } : D.produtos.some(x => x.id !== id && x.nome.toLowerCase() === v.nome.toLowerCase()) ? { nome: 'Esse produto já está cadastrado.' } : {},
+      aoSalvar: v => {
+        if (!pontosNPK(v)) { const f = v.nome.match(/(\d{1,2})-(\d{1,2})-(\d{1,2})/), sabe = { ureia: [45, 0, 0], 'cloreto de potássio': [0, 0, 60], 'superfosfato simples': [0, 18, 0] }[v.nome.toLowerCase()]; const x = f ? f.slice(1).map(Number) : sabe; if (x && soma(x, y => y) <= 100) [v.n, v.p, v.k] = x; }
+        if (v.un === 'kg') v.kg = 1; if (v.un === 't') v.kg = 1000;
+        const novo = p?.id || novoId(); mudar(() => { if (p) Object.assign(p, v); else D.produtos.push({ id: novo, ...v }); }, 'Produto salvo'); depois?.(novo);
+      }, apagar: p && !usa ? () => mudar(() => tirar('produtos', id), 'Produto apagado') : null });
+  },
+  compra(id, e, cot, escolhido) {
+    const c = D.compras.find(x => x.id === id), cotacao = c ? !!c.cotacao : !!cot;
+    if (!D.produtos.length) return ACOES.produto('', null, novo => ACOES.compra('', null, cotacao, novo));
+    abrirForm({ titulo: c ? (cotacao ? 'Editar cotação' : 'Editar compra') : cotacao ? 'Anotar cotação' : 'Anotar compra',
+      campos: [{ n: 'produto', rot: 'Produto', tipo: 'select', val: c?.produto || escolhido || D.compras.at(-1)?.produto || '', op: [...D.produtos.map(p => [p.id, `${p.nome} (${p.un}${p.kg > 1 && p.un !== 't' ? ` de ${num(p.kg)} kg` : ''})`]), ['novo', 'Cadastrar outro produto']] }, { n: 'qtd', rot: 'Quantidade', tipo: 'numero', val: c?.qtd, obrig: true, meio: true }, { n: 'unitario', rot: 'Preço de cada', tipo: 'dinheiro', val: c?.unitario, obrig: true, meio: true },
+        { n: 'frete', rot: 'Frete', tipo: 'dinheiro', val: c?.frete, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: c?.data || hoje(), meio: true }, { n: 'fornecedor', rot: 'Onde', val: c?.fornecedor, lista: usados('compras', 'fornecedor') }, ...(cotacao ? [] : pagoCampos(c, 'Já paguei'))], mostrar: cotacao ? null : pagoMostrar,
+      resumo: v => { if (v.produto === 'novo') { setTimeout(() => ACOES.produto('', null, n => ACOES.compra(id, null, cotacao, n))); return ''; }
+        const kg = kgCompra(D, v), nut = precoNutriente(D, v), antes = D.compras.filter(x => x.id !== id && x.produto === v.produto && !x.cotacao && x.data <= (v.data || '9')).sort((a, b) => a.data.localeCompare(b.data)).at(-1), dif = antes && v.unitario ? (v.unitario / antes.unitario - 1) * 100 : 0;
+        return (kg ? linhaRes('Peso', num(kg) + ' kg') : '') + (kg && v.unitario ? linhaRes('Sai o kg por', real(precoKg(D, v))) : '') + (nut && v.unitario ? linhaRes('Kg de nutriente', real(nut)) : '') + (antes && v.unitario ? linhaRes(`Última compra, ${data(antes.data)}`, `${real(antes.unitario)}${Math.abs(dif) >= 0.5 ? ` (${dif > 0 ? 'subiu' : 'caiu'} ${num(Math.abs(dif), 0)}%)` : ''}`) : '') + linhaRes('Total', real(totalCompra(v)), 'total'); },
+      aoSalvar: v => mudar(() => salvarEm('compras', c, v, { safra: D.safraAtiva, ...(cotacao && { cotacao: true }) }), `${cotacao ? 'Cotação' : 'Compra'} de ${real(totalCompra(v))} anotada`), apagar: c ? () => mudar(() => tirar('compras', id), cotacao ? 'Cotação apagada' : 'Compra apagada') : null });
+  },
+  cotacao() { ACOES.compra('', null, true); },
+  comprei(id) { mudar(() => { const c = D.compras.find(x => x.id === id); delete c.cotacao; c.data = hoje(); c.pago = false; c.vence = ''; }, 'Virou compra, ainda a pagar'); },
+  aplicar(id) {
+    const a = D.aplicacoes.find(x => x.id === id);
+    abrirForm({ titulo: a ? 'Editar uso na lavoura' : 'Usei na lavoura', campos: [{ n: 'produto', rot: 'Produto', tipo: 'select', val: a?.produto || '', op: D.produtos.map(p => [p.id, p.nome]) }, { n: 'talhao', rot: 'Talhão', tipo: 'select', val: a?.talhao || '', op: opTalhao() }, { n: 'qtd', rot: 'Quantidade', tipo: 'numero', val: a?.qtd, obrig: true, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: a?.data || hoje(), meio: true }],
+      resumo: v => { const p = produto(v.produto), t = talhao(v.talhao), sobra = arred(estoque(D, v.produto).saldo + (a?.produto === v.produto ? a.qtd : 0) - v.qtd); return linhaRes('Fica no barracão', un(sobra, p)) + (t?.pes && p.kg && v.qtd ? linhaRes('Por pé de café', `${num(v.qtd * p.kg * 1000 / t.pes, 0)} g`) : '') + (sobra < 0 ? alerta('Usou mais do que comprou. Confira se falta anotar uma compra.') : ''); },
+      aoSalvar: v => mudar(() => salvarEm('aplicacoes', a, v, { safra: D.safraAtiva }), `${un(v.qtd, produto(v.produto))} em ${talhao(v.talhao).nome}`), apagar: a ? () => mudar(() => tirar('aplicacoes', id), 'Uso apagado') : null });
+  },
+
+  despesa(id) {
+    const x = D.despesas.find(y => y.id === id);
+    abrirForm({ titulo: x ? 'Editar despesa' : 'Anotar despesa', campos: [{ n: 'valor', rot: 'Valor', tipo: 'dinheiro', val: x?.valor, obrig: true, meio: true }, { n: 'data', rot: 'Dia', tipo: 'data', val: x?.data || hoje(), meio: true }, { n: 'cat', rot: 'Tipo', tipo: 'select', val: x?.cat || CUSTOS[0], op: CUSTOS.map(c => [c, c]) }, { n: 'desc', rot: 'Descrição', val: x?.desc, dica: 'Adubo vai na aba Adubo, e vale vai no panhador.' }, ...pagoCampos(x, 'Já paguei')], mostrar: pagoMostrar,
+      aoSalvar: v => mudar(() => salvarEm('despesas', x, v, { safra: D.safraAtiva }), `Despesa de ${real(v.valor)} anotada`), apagar: x ? () => mudar(() => tirar('despesas', id), 'Despesa apagada') : null });
+  },
+  quitar(id, e) { const x = D[e.dataset.lista].find(y => y.id === id); mudar(() => { x.pago = true; x.pagoEm = hoje(); }, e.dataset.lista === 'vendas' ? 'Venda recebida' : 'Conta paga'); },
+  'mais-movs'() { ui.movs += 30; desenhar(); },
+
+  safra(id) { mudar(() => { D.safraAtiva = id; }, `${D.safras.find(s => s.id === id).nome} aberta`); },
+  'nova-safra'() {
+    const prox = Math.max(anoDaSafra(hoje()), ...D.safras.map(s => +(s.nome.match(/\d{4}/)?.[0] || 0) + 1));
+    abrirForm({ titulo: 'Começar outra safra', texto: 'A safra atual fica guardada. Panhadores, talhões e o que há no barracão continuam.', salvar: 'Começar safra', campos: [{ n: 'nome', rot: 'Nome', val: `Safra ${prox}`, obrig: true }], checar: v => D.safras.some(s => s.nome === v.nome) ? { nome: 'Já existe uma safra com esse nome.' } : {},
+      aoSalvar: v => mudar(() => { const id = novoId(); D.safras.unshift({ id, nome: v.nome }); D.safraAtiva = id; }, `${v.nome} começou`) });
+  },
+  talhao(id) {
+    const t = talhao(id), usa = t && ['panha', 'aplicacoes', 'lotes'].some(l => D[l].some(x => x.talhao === id));
+    abrirForm({ titulo: t ? 'Editar talhão' : 'Novo talhão', campos: [{ n: 'nome', rot: 'Nome', val: t?.nome, obrig: true }, { n: 'ha', rot: 'Área (hectares)', tipo: 'numero', val: t?.ha, meio: true }, { n: 'pes', rot: 'Pés de café', tipo: 'numero', val: t?.pes, meio: true }, { n: 'variedade', rot: 'Variedade', val: t?.variedade, meio: true, lista: ['Mundo Novo', 'Catuaí Vermelho', 'Catuaí Amarelo', 'Arara', 'Bourbon', 'Catucaí', 'Conilon'] }, { n: 'preco', rot: `Preço do ${D.config.medida}`, tipo: 'dinheiro', val: t?.preco, meio: true }],
+      aoSalvar: v => mudar(() => salvarEm('talhoes', t, v), `${v.nome} salvo`), apagar: t && !usa && D.talhoes.length > 1 ? () => mudar(() => tirar('talhoes', id), `${t.nome} apagado`) : null });
+  },
+  config() {
+    const c = D.config;
+    abrirForm({ titulo: 'Medidas e preços', campos: [{ n: 'fazenda', rot: 'Nome da fazenda ou sítio', val: c.fazenda }, { n: 'produtor', rot: 'Nome do produtor', val: c.produtor, dica: 'Sai no recibo.' }, { n: 'medida', rot: 'Como chama a medida', tipo: 'select', val: c.medida, op: ['balaio', 'saco', 'jacá', 'alqueire', 'latão'].map(x => [x, x]), meio: true }, { n: 'litrosMedida', rot: 'Litros em cada', tipo: 'numero', val: c.litrosMedida, obrig: true, meio: true },
+      { n: 'preco', rot: 'Preço de costume', tipo: 'dinheiro', val: c.preco, meio: true }, { n: 'litrosSaca', rot: 'Litros por saca pronta', tipo: 'numero', val: c.litrosSaca, obrig: true, meio: true }, { n: 'salarioMinimo', rot: 'Salário mínimo', tipo: 'dinheiro', val: c.salarioMinimo, obrig: true, meio: true, dica: 'Se o sindicato da região tiver piso maior, use o piso.' }, { n: 'funrural', rot: 'Funrural e Senar (%)', tipo: 'numero', val: c.funrural, zero: true, meio: true, dica: 'Confirme com o contador.' }],
+      resumo: v => linhaRes('Mínimo garantido por dia', real(Math.round(v.salarioMinimo / 26))), aoSalvar: v => mudar(() => Object.assign(c, v), 'Ajustes salvos') });
+  },
+  copia() { baixar(`caderno-da-panha-${hoje()}.json`, JSON.stringify(D), 'application/json'); D.ultimaCopia = hoje(); gravar(); desenhar(); avisar('Cópia salva nos downloads. Mande para você mesmo no WhatsApp ou e-mail.'); },
+  'planilha-panha'() { planilha('panha', [['Dia', 'Panhador', 'Talhão', 'Tipo', 'Quantidade', 'Litros', 'Preço', 'Valor', 'Acertado'], ...[...daSafra(D, 'panha')].sort((a, b) => a.data.localeCompare(b.data)).map(p => [comoData(p.data).toLocaleDateString('pt-BR'), pessoa(p.pessoa)?.nome, talhao(p.talhao)?.nome, TIPOS[p.tipo], p.qtd, ehMedida(p) ? p.qtd * p.litros : 0, p.preco / 100, valorPanha(p) / 100, p.acerto ? 'Sim' : 'Não'])]); },
+  'planilha-caixa'() { planilha('contas', [['Dia', 'Descrição', 'Tipo', 'Valor'], ...movimentos(D).reverse().map(m => [comoData(m.data).toLocaleDateString('pt-BR'), m.desc, m.cat, m.valor / 100])]); },
+  exemplo() { mudar(() => { D = dadosExemplo(); }); },
+  zerar() { abrirForm({ titulo: D.exemplo ? 'Começar o seu caderno' : 'Apagar tudo?', texto: D.exemplo ? 'Os dados de exemplo saem e o caderno fica em branco.' : 'Todas as safras, panhadores e contas saem deste aparelho. Faça uma cópia antes.', salvar: D.exemplo ? 'Começar' : 'Apagar tudo', aoSalvar: () => { mudar(() => { D = dadosVazios(); ui.talhao = ''; ui.precos = {}; }, 'Caderno em branco'); location.hash = '#panha'; } }); },
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-acao]'); if (b) ACOES[b.dataset.acao](b.dataset.id || '', b); });
+document.addEventListener('change', e => {
+  if (e.target.id === 'qual-dia' && e.target.value) { ui.data = e.target.value > hoje() ? hoje() : e.target.value; desenhar(); }
+  if (e.target.id === 'qual-talhao') { ui.talhao = e.target.value; desenhar(); }
+  if (e.target.id === 'restaurar') restaurar(e.target.files[0]);
+});
+
+// ---------- Recibo, cópia e planilha ----------
+function contaRecibo(a) {
+  const x = D.panha.filter(p => p.acerto === a.id), vales = D.vales.filter(v => v.acerto === a.id);
+  return { x, t: totalPanha(x), vales: vales.filter(v => v.valor > 0), antes: -soma(vales.filter(v => v.valor < 0), v => v.valor) };
+}
+const sobraRecibo = a => a.sobra > 0 ? `Falta pagar no próximo acerto: ${real(a.sobra)}` : a.sobra < 0 ? `Vale que fica para o próximo acerto: ${real(-a.sobra)}` : '';
+function textoRecibo(a, p) {
+  const { x, t, vales, antes } = contaRecibo(a), de = x.map(y => y.data).sort()[0];
+  return [`Recibo de pagamento${D.config.fazenda ? ', ' + D.config.fazenda : ''}`, `Panhador: ${p.nome}`, de && `Serviço de ${data(de)} a ${data(a.ate)} (${a.dias} ${a.dias === 1 ? 'dia' : 'dias'})`, '',
+    t.medidas && `${medida(t.medidas)}: ${real(soma(x.filter(ehMedida), valorPanha))}`, t.diarias && `${num(t.diarias)} ${t.diarias === 1 ? 'diária' : 'diárias'}: ${real(soma(x.filter(y => !ehMedida(y)), valorPanha))}`, antes && `Ficou do acerto anterior: ${real(antes)}`, vales.length && `Vales descontados: − ${real(soma(vales, v => v.valor))}`, a.complemento && `Complemento: ${real(a.complemento)}`,
+    `Valor pago: ${real(a.liquido)}`, sobraRecibo(a) || null, '', `Pago em ${data(a.data)}, ${a.forma}`].filter(l => l || l === '').join('\n');
+}
+function papelRecibo(a, p) {
+  const { x, vales, antes } = contaRecibo(a), cheia = d => comoData(d).toLocaleDateString('pt-BR');
+  $('#papel').innerHTML = `<h1>Recibo de pagamento da panha de café</h1><p>${h([D.config.fazenda, D.config.produtor].filter(Boolean).join(', '))}</p><p>Panhador: <b>${h(p.nome)}</b>${p.cpf ? `, CPF ${h(p.cpf)}` : ''}</p>
+    ${x.length ? `<table><thead><tr><th>Dia</th><th>Talhão</th><th>Quantidade</th><th>Preço</th><th>Valor</th></tr></thead><tbody>${[...x].sort((m, n) => m.data.localeCompare(n.data)).map(y => `<tr><td>${cheia(y.data)}</td><td>${h(talhao(y.talhao)?.nome)}</td><td>${y.tipo === 'diaria' ? num(y.qtd) + ' diária' : h(medida(y.qtd))}</td><td>${real(y.preco)}</td><td>${real(valorPanha(y))}</td></tr>`).join('')}</tbody></table><p>Produção e diárias: ${real(a.bruto)}</p>` : ''}
+    ${antes ? `<p>Ficou do acerto anterior: ${real(antes)}</p>` : ''}${vales.map(v => `<p>${h(VALES[v.tipo])}, ${cheia(v.data)}: − ${real(v.valor)}</p>`).join('')}${a.complemento ? `<p>Complemento: ${real(a.complemento)}</p>` : ''}
+    <p><b>Recebi ${real(a.liquido)} em ${cheia(a.data)} (${h(a.forma)}).</b></p>${sobraRecibo(a) ? `<p>${sobraRecibo(a)}</p>` : ''}<p class="assina">${h(p.nome)}</p>`;
+}
+async function compartilhar(txt) {
+  if (navigator.share) { try { await navigator.share({ text: txt }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(txt); avisar('Texto copiado. É só colar no WhatsApp.'); } catch { avisar('Não consegui copiar neste navegador.'); }
+}
+function baixar(nome, conteudo, tipo) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([conteudo], { type: tipo })); a.download = nome; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+function planilha(nome, linhas) {
+  // Texto que começa com = + - @ viraria fórmula na planilha.
+  const cel = v => typeof v === 'number' ? String(v).replace('.', ',') : `"${String(v ?? '').replace(/^[=+\-@\t\r]/, "'$&").replace(/"/g, '""')}"`;
+  baixar(`${nome}-${nomeSafra().toLowerCase().replace(/[^\w]+/g, '-')}.csv`, '\ufeff' + linhas.map(l => l.map(cel).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+}
+async function restaurar(arq) {
+  if (!arq) return;
+  $('#restaurar').value = '';
+  let d; try { d = JSON.parse(await arq.text()); } catch { /* recusado abaixo */ }
+  if (!backupValido(d)) return avisar('Este arquivo não é uma cópia do Caderno da Panha.');
+  abrirForm({ titulo: 'Restaurar esta cópia?', texto: `Ela tem ${d.pessoas.length} panhadores e ${d.panha.length} lançamentos. O que está agora no aparelho será trocado por ela.`, salvar: 'Restaurar', aoSalvar: () => { mudar(() => { D = d; ui.talhao = ''; ui.precos = {}; }, 'Cópia restaurada'); } });
+}
+
+desenhar();
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -1,0 +1,35 @@
+# Caderno da Panha
+
+Aplicativo para controlar a panha de café no celular. Funciona sem internet e guarda tudo no próprio aparelho.
+
+## O que cada aba faz
+
+- **Panha:** escolha o dia, o talhão e se o café é do pano ou do chão. Toque em +1 ou +½ a cada medida. Toque no nome para corrigir. Diaristas têm os botões Meio e Dia.
+- **Panhadores:** cadastro, vales, acerto e recibo para enviar ou imprimir e assinar. No acerto, quem paga escreve o valor; se pagar menos, o resto fica para o próximo.
+- **Sacas:** litros colhidos, estimativa, lotes beneficiados, vendas e produção por talhão.
+- **Adubo:** compras com quantidade, preço e frete, cotações, comparação de preços, estoque e uso por talhão.
+- **Contas:** entradas, saídas, a pagar, a receber e custo por saca.
+- **Ajustes** (botão no alto): safra, talhões, medida, preços, cópia de segurança e planilhas.
+
+## Regras usadas nas contas
+
+| Regra | Valor inicial | De onde veio |
+|---|---|---|
+| Medida | 60 litros | Aegro, CNA/Campo Futuro |
+| Litros da roça por saca de 60 kg | 480 | Estudos citam de 380 a 500; mude em Ajustes |
+| Aviso de mínimo por dia (não muda o pagamento) | salário mínimo ÷ 26 | A garantia vem da cartilha Faemg/Senar; dividir por 26 é escolha do app |
+| Salário mínimo | R$ 1.743 | Valor de 2027; em 2026 é R$ 1.621 |
+| Desconto de moradia e alimentação | até 20% e 25% do mínimo | Lei 5.889/73 |
+| Prazo do pagamento | quinto dia útil do mês seguinte | Cartilha Faemg/Senar; feriados não são descontados |
+| Funrural e Senar | 1,63% | Produtor pessoa física em 2026; segurado especial, 1,5% |
+
+O app não calcula INSS, FGTS, férias, 13º nem horas extras. Confirme esses pontos com o contador ou o sindicato rural.
+
+## Para quem for mexer no código
+
+Sem instalação e sem dependências. As contas ficam em `dados.js` e as telas em `app.js`.
+
+    node --test testes.js
+    python -m http.server 8347
+
+Ao mudar um arquivo publicado, aumente o número em `CACHE`, no `sw.js`.

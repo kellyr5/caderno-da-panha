@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Caderno da Panha</title>
+<meta name="description" content="Controle da panha de café: panhadores, balaios, acertos, sacas, adubo e contas.">
+<meta name="theme-color" content="#0f4a30">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icones/icone-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="pular" href="#tela">Ir para o conteúdo</a>
+<div id="app">
+  <header id="topo"></header>
+  <main id="tela" tabindex="-1"></main>
+  <nav id="abas" aria-label="Partes do caderno"></nav>
+</div>
+<dialog id="folha" aria-labelledby="folha-titulo"></dialog>
+<div id="aviso" popover="manual" role="status" aria-live="polite"></div>
+<section id="papel" aria-hidden="true"></section>
+<noscript>O Caderno da Panha precisa de JavaScript ligado para funcionar.</noscript>
+<script src="dados.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
