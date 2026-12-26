@@ -2,22 +2,34 @@
 
 Aplicativo para controlar a panha de café no celular. Funciona sem internet e guarda tudo no próprio aparelho. Com a nuvem ligada, a família anota junto em vários celulares.
 
-## O que cada aba faz
+## O que cada parte faz
+
+As partes ficam na barra lateral, no botão de três riscos. No computador ela fica sempre aberta.
 
 - **Início:** preço da saca, previsão de chuva, última panha, avisos (pagamento atrasado, conta vencendo, carência de remédio) e atalhos.
 - **Panha:** escolha o dia, o talhão e se o café é do pano ou do chão. Toque em +1 ou +½ a cada medida. O −1 tira uma medida a mais. Toque no nome para corrigir o número direto. Diaristas têm os botões Meio e Dia.
 - **Pessoal:** cadastro, vales, acerto e recibo em PDF. No acerto, quem paga escreve o valor; se pagar menos, o resto fica para o próximo.
+- **Recibos:** total pago no ano, recibos de cada panhador, quais faltam assinar, relatório em PDF e planilha.
 - **Sacas:** litros colhidos, estimativa, café secando com a umidade medida, lotes beneficiados, vendas e produção por talhão.
 - **Produtos:** adubo, remédio de folha e remédio de chão. Compras com quantidade, preço e frete, cotações, comparação de preços, estoque e uso por talhão.
 - **Contas:** entradas, saídas, a pagar, a receber, custo por saca e comparação entre safras.
 - **Clima:** chance de chuva, milímetros e temperatura dos próximos 7 dias na cidade da lavoura.
-- **Ajustes** (botão no alto): safra, talhões, medida, preços, cópia de segurança e planilhas.
+- **Ajustes:** safra, talhões, medida, preços, cópia de segurança e planilhas.
 
 ## Cotação da saca
 
 Ao abrir com internet, o app busca o indicador no quadro que o Cepea/Esalq oferece para outros sites (`cotacao.html`, isolado dos dados do caderno). Repete no máximo a cada 2 horas. O Cepea só publica em dia útil. Arábica ou conilon se escolhe em Ajustes. Sem internet, o app mostra o último preço que recebeu. O valor é uma referência, não o preço da cooperativa.
 
 Toque no preço para ver o gráfico e criar o aviso. O app guarda um preço por dia útil em que foi aberto com internet; dias sem abrir ficam de fora. O aviso aparece no Início ao abrir o app, não como notificação do celular. O histórico de preços fica só no aparelho e não vai na cópia de segurança.
+
+## Recibo para a declaração
+
+O recibo traz número, nome e CPF de quem paga e de quem recebe, cidade, serviço, dias, valor por extenso, data, forma de pagamento e lugar para as duas assinaturas. O app avisa quando falta algum dado.
+
+- A Receita aceita recibo como prova de despesa rural se ele identificar quem recebeu, o valor, a data e o destino do dinheiro ([IN SRF 83/2001, arts. 10 e 22](https://www.normasbrasil.com.br/norma/instrucao-normativa-83-2001_74468.html), e [manual da atividade rural](https://www.gov.br/receitafederal/pt-br/assuntos/orientacao-tributaria/auditoria-fiscal/arquivos/irpf-atividade-rural.pdf)).
+- O total é por ano e pela data do pagamento. Vale em dinheiro conta no dia em que foi entregue.
+- O papel precisa ser assinado e guardado. O PDF sozinho não prova que a pessoa recebeu.
+- Para empregado, inclusive safrista, o recibo não substitui eSocial, INSS e FGTS ([cartilha do Ministério do Trabalho](https://www.gov.br/trabalho-e-emprego/pt-br/assuntos/inspecao-do-trabalho/trabalho-sustentavel/cartilhas/digital-cartilha-formas-de-contratacao-no-meio-rural-mte.pdf/@@download/file)).
 
 ## Previsão de chuva
 

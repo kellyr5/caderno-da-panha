@@ -26,7 +26,28 @@ function dadosVazios(data = hoje()) {
 }
 
 // Cópia ou caderno de versão antiga: cria as listas que ainda não existiam.
-const preparar = d => { if (d && typeof d === 'object') LISTAS.forEach(l => { d[l] ??= []; }); return d; };
+const preparar = d => { if (d && typeof d === 'object') { LISTAS.forEach(l => { d[l] ??= []; }); numerarRecibos(d); } return d; };
+// Número do recibo: segue a ordem dos acertos dentro do ano. Quem veio de versão antiga ganha o seu ao abrir.
+const proximoRecibo = (D, dia) => 1 + Math.max(0, ...D.acertos.filter(a => a?.num && String(a.data).slice(0, 4) === dia.slice(0, 4)).map(a => a.num));
+function numerarRecibos(D) { if (Array.isArray(D.acertos)) D.acertos.forEach(a => { if (a && typeof a.data === 'string' && !a.num) a.num = proximoRecibo(D, a.data); }); }
+const numeroRecibo = a => `${String(a.num || 0).padStart(3, '0')}/${a.data.slice(0, 4)}`;
+
+// CPF: confere os dois dígitos do fim. Volta escrito com pontos, ou '' se estiver errado.
+function lerCpf(txt) {
+  const n = String(txt ?? '').replace(/\D/g, ''); if (n.length !== 11 || /^(\d)\1+$/.test(n)) return '';
+  const dig = k => { let s = 0; for (let i = 0; i < k; i++) s += n[i] * (k + 1 - i); return s * 10 % 11 % 10; };
+  return dig(9) === +n[9] && dig(10) === +n[10] ? n.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4') : '';
+}
+// O que a Receita pede em um recibo e ainda está em branco.
+const faltaProdutor = D => [!D.config.produtor && 'seu nome', !lerCpf(D.config.cpfProdutor) && 'seu CPF', !D.config.cidade && 'a cidade da lavoura'].filter(Boolean);
+const faltaNoRecibo = (D, p) => [...faltaProdutor(D), !lerCpf(p?.cpf) && `o CPF de ${p?.nome || 'quem recebeu'}`].filter(Boolean);
+// Tudo que saiu para os panhadores, pela data do pagamento, de qualquer safra. O imposto de renda conta por ano.
+function pagamentos(D, ano, pessoa) {
+  const serve = x => (!ano || x.data.slice(0, 4) === String(ano)) && (!pessoa || x.pessoa === pessoa);
+  return [...D.acertos.filter(a => a.liquido > 0 && serve(a)).map(a => ({ tipo: 'acerto', id: a.id, data: a.data, pessoa: a.pessoa, valor: a.liquido, forma: a.forma || '', num: numeroRecibo(a), assinado: !!a.assinado })),
+    ...D.vales.filter(v => valeSaiDoCaixa(v) && v.valor > 0 && serve(v)).map(v => ({ tipo: 'vale', id: v.id, data: v.data, pessoa: v.pessoa, valor: v.valor, forma: v.forma || '', num: '', assinado: !!v.assinado }))]
+    .sort((a, b) => a.data.localeCompare(b.data) || (a.id < b.id ? -1 : 1));
+}
 function backupValido(d) {
   return !!d && d.versao === 1 && !!d.config && typeof d.config === 'object'
     && LISTAS.every(l => Array.isArray(d[l]) && d[l].every(x => x && typeof x === 'object' && typeof x.id === 'string'))
@@ -109,7 +130,7 @@ function fazerAcerto(D, { pessoa, data, ate, forma, pagar }) {
   if (!c.panha.length && c.saldo <= 0) return null;
   const liquido = pagar ?? Math.max(0, c.saldo), complemento = c.saldo >= 0 ? Math.max(0, liquido - c.saldo) : 0;
   const sobra = c.saldo + complemento - liquido;   // positivo: falta pagar; negativo: vale que ainda vai descontar
-  const a = { id: novoId(), safra: D.safraAtiva, pessoa, data, ate, forma, bruto: c.bruto, complemento, dias: c.dias, desconto: c.desconto, liquido, sobra };
+  const a = { id: novoId(), num: proximoRecibo(D, data), safra: D.safraAtiva, pessoa, data, ate, forma, bruto: c.bruto, complemento, dias: c.dias, desconto: c.desconto, liquido, sobra };
   c.panha.forEach(p => { p.acerto = a.id; });
   c.vales.forEach(v => { v.acerto = a.id; });
   if (sobra) D.vales.push({ id: novoId(), safra: D.safraAtiva, pessoa, data: ate, valor: -sobra, tipo: 'saldo', deAcerto: a.id });
@@ -353,9 +374,9 @@ function desfazerMudanca(D, antes, depois) {
 function dadosExemplo(data = hoje()) {
   const D = dadosVazios(data), s = D.safraAtiva, d = n => somaDias(data, n);
   D.exemplo = true;
-  Object.assign(D.config, { fazenda: 'Sítio Exemplo', produtor: 'Produtor Exemplo', preco: 3000 });
+  Object.assign(D.config, { fazenda: 'Sítio Exemplo', produtor: 'Produtor Exemplo', cpfProdutor: '111.444.777-35', cidade: 'Varginha, MG', preco: 3000 });
   D.talhoes = [['Alto da serra', 2.5, 8500, 'Mundo Novo', 3200], ['Baixada', 1.8, 6300, 'Catuaí Vermelho', 2800]].map(([nome, ha, pes, variedade, preco], i) => ({ id: 't' + i, nome, ha, pes, variedade, preco }));
-  D.pessoas = ['João Batista', 'Maria Aparecida', 'Zé Carlos', 'Lúcia Helena', 'Antônio'].map((nome, i) => ({ id: 'p' + i, nome, fone: '', pix: '', cpf: '', modo: i === 4 ? 'diaria' : 'medida', diaria: i === 4 ? 13000 : 0, ativo: true }));
+  D.pessoas = ['João Batista', 'Maria Aparecida', 'Zé Carlos', 'Lúcia Helena', 'Antônio'].map((nome, i) => ({ id: 'p' + i, nome, fone: '', pix: '', cpf: i === 1 ? '529.982.247-25' : '', modo: i === 4 ? 'diaria' : 'medida', diaria: i === 4 ? 13000 : 0, ativo: true }));
   const q = [[7, 8, 6, 9], [8, 9, 5.5, 8], [6, 10, 7, 9], [9, 8, 7.5, 10], [7, 9, 6, 8], [4, 5, 3, 6]];
   q.forEach((dia, i) => {
     const t = i < 3 ? 't0' : 't1', quando = d(i - 5);
@@ -381,4 +402,4 @@ function dadosExemplo(data = hoje()) {
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, precosDe, cotacaoAtual, alvoSaca, escala, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };
+if (typeof module !== 'undefined') module.exports = { lerCpf, faltaNoRecibo, pagamentos, numeroRecibo, hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, tirarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, ehRemedio, carencias, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, lerQuadro, juntarCotacao, precosDe, cotacaoAtual, alvoSaca, escala, movimentos, pendencias, resumoContas, preparar, estadoSecagem, vaiChover, lerClima, compararSafras, marcaDe, pendentesDe, aplicarLinhas, desfazerMudanca, garantirMinimo };

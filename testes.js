@@ -171,3 +171,26 @@ test('gráfico: escala redonda cobre os preços, mesmo quando são iguais', () =
   for (const [a, b] of [[170000, 173700], [173700, 173700], [83000, 240000], [99999, 100001]]) { const e = R.escala(a, b); ok.ok(e.de <= a && e.ate >= b && e.ate > e.de && e.linhas.length >= 2 && e.linhas.length <= 6, JSON.stringify(e)); ok.equal(e.linhas.at(-1), e.ate); }
   ok.equal(R.precosDe({ arabica: [null, { data: 'x', valor: 1 }, { data: '2026-12-23', valor: 5 }] }, 'arabica').length, 1);
 });
+test('CPF: confere os dígitos e escreve com pontos', () => {
+  ok.equal(R.lerCpf('52998224725'), '529.982.247-25'); ok.equal(R.lerCpf('111.444.777-35'), '111.444.777-35');
+  for (const x of ['', null, '529.982.247-24', '11111111111', '123']) ok.equal(R.lerCpf(x), '');
+});
+test('recibos: número por ano, caderno antigo ganha número, e diz o que falta', () => {
+  const { D, t } = base(); colhe(D, t, '2027-06-10', 2); const a = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-10', ate: '2027-06-10', forma: 'Pix' });
+  colhe(D, t, '2027-06-11', 1); const b = R.fazerAcerto(D, { pessoa: 'j', data: '2027-06-11', ate: '2027-06-11' }); colhe(D, t, '2027-12-30', 1); const c = R.fazerAcerto(D, { pessoa: 'j', data: '2028-01-02', ate: '2027-12-30' });
+  ok.deepEqual([a, b, c].map(R.numeroRecibo), ['001/2027', '002/2027', '001/2028']);
+  D.acertos.forEach(x => { delete x.num; }); R.preparar(D); ok.deepEqual([a, b, c].map(R.numeroRecibo), ['001/2027', '002/2027', '001/2028']);
+  ok.equal(R.faltaNoRecibo(D, D.pessoas[0]).length, 4); Object.assign(D.config, { produtor: 'X', cpfProdutor: '111.444.777-35', cidade: 'Y' }); D.pessoas[0].cpf = '52998224725'; ok.deepEqual(R.faltaNoRecibo(D, D.pessoas[0]), []);
+});
+test('pagamentos do ano: pela data paga, com vale em dinheiro e sem comida nem saldo', () => {
+  const { D, t } = base(), v = (tipo, valor, data) => D.vales.push({ id: tipo + data, safra: D.safraAtiva, pessoa: 'j', data, valor, tipo });
+  colhe(D, t, '2027-12-20', 10); v('dinheiro', 5000, '2027-12-21'); v('alimentacao', 2000, '2027-12-21');
+  R.fazerAcerto(D, { pessoa: 'j', data: '2028-01-03', ate: '2027-12-31', pagar: 20000 });
+  const s = l => l.reduce((n, x) => n + x.valor, 0); ok.equal(s(R.pagamentos(D, 2027)), 5000); ok.equal(s(R.pagamentos(D, 2028)), 20000); ok.equal(s(R.pagamentos(D)), 25000); ok.equal(R.pagamentos(D, 2028, 'outro').length, 0);
+  ok.equal(-s(R.movimentos(D).map(m => ({ valor: m.valor })).filter(m => m.valor < 0)), 25000);
+});
+test('relatório em PDF: aponta certo e quebra página', () => {
+  const { pdfRelatorio } = require('./recibo.js'), g = { nome: 'João', cpf: '', total: 'R$ 1,00', linhas: Array(70).fill(['01/01/2027', '001/2027', 'Pix', 'R$ 1,00']) };
+  const b = Buffer.from(pdfRelatorio({ titulo: 'T', quem: ['X'], grupos: [g, g], total: 'R$ 2,00', nota: 'n' })).toString('latin1'), x = +b.match(/startxref\n(\d+)/)[1];
+  ok.match(b, /\/Count [4-6] /); [...b.slice(x).matchAll(/(\d{10}) 00000 n/g)].forEach((m, i) => ok.ok(b.slice(+m[1]).startsWith(`${i + 1} 0 obj`)));
+});

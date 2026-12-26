@@ -65,6 +65,7 @@ const CUSTOS = ['Combustível', 'Energia e secador', 'Transporte', 'Beneficiamen
 
 const icone = (d, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" ${extra}><path d="${d}"/></svg>`;
 const IC = {
+  menu: 'M4 6h16M4 12h16M4 18h16', recibos: 'M6 2h9l4 4v16H6zM15 2v4h4M9 12h7M9 16h7',
   clima: 'M7 15a4 4 0 0 1 0-8 5 5 0 0 1 10 0 4 4 0 0 1 0 8zM8 18l-1 3M13 18l-1 3M18 18l-1 3',
   inicio: 'M3 11l9-8 9 8M5 9v12h5v-6h4v6h5V9', remedio: 'M9 2h6M10 2v5l-3 3v11h10V10l-3-3V2M7 14h10', vale: 'M3 6h18v12H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M6 9v0M18 15v0',
   panha: 'M4 9h16l-2 11H6zM8 9a4 4 0 0 1 8 0M5 14h14', gente: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 7M18 15c3 1 4 3 4 6',
@@ -88,7 +89,7 @@ const campoHtml = c => {
   const v = c.val ?? '', dica = c.dica ? `<small id="d-${c.n}">${h(c.dica)}</small>` : '', liga = c.dica ? `aria-describedby="d-${c.n}"` : '';
   const texto = c.tipo === 'dinheiro' ? (v ? semMoeda(v) : '') : c.tipo === 'numero' ? (v === '' || v === 0 && !c.zero ? '' : String(v).replace('.', ',')) : v;
   const e = c.tipo === 'select' ? `<select name="${c.n}" ${liga}>${c.op.map(([k, r]) => `<option value="${h(k)}" ${k === String(v) ? 'selected' : ''}>${h(r)}</option>`).join('')}</select>`
-    : `<input name="${c.n}" value="${h(texto)}" ${liga} autocomplete="${{ email: 'username', senha: 'current-password' }[c.tipo] || 'off'}" ${c.lista ? `list="l-${c.n}"` : ''} ${c.tipo === 'data' ? 'type="date"' : c.tipo === 'fone' ? 'type="tel"' : c.tipo === 'email' ? 'type="email" autocapitalize="none" spellcheck="false"' : c.tipo === 'senha' ? 'type="password"' : `type="text" ${['dinheiro', 'numero'].includes(c.tipo) ? 'inputmode="decimal"' : 'maxlength="120"'}`}>${c.lista ? `<datalist id="l-${c.n}">${c.lista.map(o => `<option value="${h(o)}">`).join('')}</datalist>` : ''}`;
+    : `<input name="${c.n}" value="${h(texto)}" ${liga} ${c.teclado ? `inputmode="${c.teclado}"` : ''} autocomplete="${{ email: 'username', senha: 'current-password' }[c.tipo] || 'off'}" ${c.lista ? `list="l-${c.n}"` : ''} ${c.tipo === 'data' ? 'type="date"' : c.tipo === 'fone' ? 'type="tel"' : c.tipo === 'email' ? 'type="email" autocapitalize="none" spellcheck="false"' : c.tipo === 'senha' ? 'type="password"' : `type="text" ${['dinheiro', 'numero'].includes(c.tipo) ? 'inputmode="decimal"' : 'maxlength="120"'}`}>${c.lista ? `<datalist id="l-${c.n}">${c.lista.map(o => `<option value="${h(o)}">`).join('')}</datalist>` : ''}`;
   return `<label class="campo ${c.meio ? '' : 'toda'}">${h(c.rot)}${c.tipo === 'dinheiro' ? ' (R$)' : ''}${e}${dica}</label>`;
 };
 function lerCampos(campos, form) {
@@ -149,7 +150,8 @@ const precoAtual = () => {
   return lancado ? precoDoDia(D, ui.data, ui.talhao, ui.tipo) : ui.precos[chavePreco()] ?? precoDoDia(D, ui.data, ui.talhao, ui.tipo);
 };
 const nomeSafra = () => D.safras.find(s => s.id === D.safraAtiva).nome;
-const topo = (titulo, resto = '', volta = '') => `<div class="faixa">${volta ? `<a class="redondo" href="${volta}" aria-label="Voltar">${icone(IC.antes)}</a>` : ''}<h1>${h(titulo)}<small>${h([D.config.fazenda, nomeSafra()].filter(Boolean).join(', '))}</small></h1>${volta ? '' : `<a class="redondo" href="#ajustes" aria-label="Ajustes">${icone(IC.ajustes)}</a>`}</div>${resto}`;
+const botaoMenu = `<button type="button" class="redondo abre-menu" popovertarget="abas" aria-label="Abrir o menu">${icone(IC.menu)}</button>`;
+const topo = (titulo, resto = '', volta = '', sub = [D.config.fazenda, nomeSafra()].filter(Boolean).join(', ')) => `<div class="faixa">${volta ? `<a class="redondo" href="${volta}" aria-label="Voltar">${icone(IC.antes)}</a>` : botaoMenu}<h1>${h(titulo)}<small>${h(sub)}</small></h1></div><div class="resto">${resto}</div>`;
 const parte = (titulo, botao = '', texto = '') => `<div class="parte"><div><h2>${h(titulo)}</h2>${texto ? `<p>${h(texto)}</p>` : ''}</div>${botao}</div>`;
 const bot = (acao, rot, id = '', classe = 'pequeno') => `<button type="button" class="botao ${classe}" data-acao="${acao}" ${id ? `data-id="${h(id)}"` : ''}>${h(rot)}</button>`;
 const redondo = v => real(Math.round(v / 100) * 100).replace(/,00$/, '');   // tabelas estreitas: sem centavos
@@ -321,10 +323,10 @@ function telaInicio() {
   const panha = daSafra(D, 'panha'), dia = panha.map(p => p.data).filter(d => d <= hoje()).sort().at(-1), doDia = panha.filter(p => p.data === dia), tot = totalPanha(doDia);
   const c = resumoContas(D), s = resumoSacas(D), pend = pendencias(D), alvo = alvoSaca(D, cotacao, cafe()), breve = somaDias(hoje(), 7), agora = dia === hoje();
   const m = tot.medidas || !dia ? [tot.medidas, tot.medidas === 1 ? D.config.medida : plural(D.config.medida)] : [tot.diarias, tot.diarias === 1 ? 'diária' : 'diárias'];
-  $('#topo').innerHTML = `<div class="faixa"><h1>${h(D.config.fazenda || 'Caderno da Panha')}<small>${h(nomeSafra())}</small></h1><a class="redondo" href="#ajustes" aria-label="Ajustes">${icone(IC.ajustes)}</a></div>
+  $('#topo').innerHTML = topo(D.config.fazenda || 'Caderno da Panha', `
     <p class="topo-frase" style="margin-top:14px">${!dia ? 'A panha ainda não começou' : agora ? 'Panha de hoje' : `Última panha, ${data(dia)}`}</p>
     <p class="grande num">${num(m[0])}<small>${h(m[1])}</small></p>${m[0] && tot.medidas ? `<div class="riscos no-topo">${riscos(tot.medidas)}</div>` : ''}
-    <a class="botao anotar" href="#panha" data-acao="hoje">Anotar a panha de hoje</a>`;
+    <a class="botao anotar" href="#panha" data-acao="hoje">Anotar a panha de hoje</a>`, '', nomeSafra());
   const avisos = [
     ...(alvo?.chegou ? [{ href: '#preco', t: 'A saca chegou no seu preço', s: `Você queria ${real(alvo.valor)}`, v: real(cotada().valor), k: 'entra' }] : []),
     ...D.pessoas.filter(p => acertoAtrasado(D, p.id)).map(p => ({ href: '#gente/' + p.id, t: `Pagamento atrasado de ${p.nome}`, s: 'Serviço do mês passado', v: real(Math.max(0, contaDaPessoa(D, p.id).saldo)) })),
@@ -355,12 +357,33 @@ function telaPessoa(id) {
     <dl class="topo-dl"><dt>Na safra</dt><dd class="num">${medida(tot.medidas)}${tot.diarias ? ` e ${num(tot.diarias)} diárias` : ''}</dd><dt>Ganhou</dt><dd class="num">${real(tot.valor)}</dd>${diasT && tot.medidas ? `<dt>Média por dia</dt><dd class="num">${medida(arred(tot.medidas / Math.max(1, new Set(tudo.filter(ehMedida).map(x => x.data)).size), 1))}</dd>` : ''}</dl>`, '#gente');
   const dias = [...new Set(c.panha.map(x => x.data))].sort().reverse(), acertos = daSafra(D, 'acertos').filter(a => a.pessoa === id).reverse();
   return `${acertoAtrasado(D, id) ? '<div class="recado"><span>Há serviço do mês passado sem pagar. O prazo é o quinto dia útil do mês seguinte.</span></div>' : ''}
-    <div class="botoes solto">${bot('acerto', 'Fazer acerto', id, 'cheio')}${bot('vale', 'Dar vale', id, '')}${bot('pessoa', 'Editar cadastro', id, '')}${p.fone ? `<a class="botao" href="tel:${h(p.fone.replace(/[^\d+]/g, ''))}">Ligar</a>` : ''}</div>
+    <div class="botoes solto">${bot('acerto', 'Fazer acerto', id, 'cheio')}${bot('vale', 'Dar vale', id, '')}${bot('pessoa', 'Editar cadastro', id, '')}${pagamentos(D, '', id).length ? `<a class="botao" href="#recibos/${h(id)}">Recibos</a>` : ''}${p.fone ? `<a class="botao" href="tel:${h(p.fone.replace(/[^\d+]/g, ''))}">Ligar</a>` : ''}</div>
     ${parte('Serviço em aberto')}${dias.length ? `<ul class="linhas">${dias.map(d => { const x = c.panha.filter(y => y.data === d); return `<li>${linha('ir-dia', d, dataLonga(d), x.map(y => `${y.tipo === 'diaria' ? num(y.qtd) + ' diária' : medida(y.qtd) + ' a ' + real(y.preco)}, ${talhao(y.talhao)?.nome || ''}`).join('; '), real(soma(x, valorPanha)))}</li>`; }).join('')}</ul>` : vazio(acertos.length ? 'Nenhum serviço novo depois do último acerto.' : 'Nenhum serviço anotado ainda.')}
     ${c.vales.some(v => v.valor < 0) ? parte('Ficou do acerto anterior') + `<ul class="linhas">${c.vales.filter(v => v.valor < 0).map(v => `<li><span class="abre lado"><span><strong>Falta pagar</strong><small>${data(v.data)}</small></span><span class="num">${real(-v.valor)}</span></span></li>`).join('')}</ul>` : ''}
     ${c.vales.some(v => v.valor > 0) ? parte('Vales a descontar') + `<ul class="linhas">${c.vales.filter(v => v.valor > 0).map(v => `<li>${linha('editar-vale', v.id, VALES[v.tipo], [data(v.data), v.tipo === 'dinheiro' && v.forma].filter(Boolean).join(', '), '− ' + real(v.valor), 'deve')}</li>`).join('')}</ul>` : ''}
     ${acertos.length ? parte('Acertos feitos') + `<ul class="linhas">${acertos.map(a => `<li>${linha('recibo', a.id, data(a.data), `Serviço até ${data(a.ate)}${a.forma ? ', ' + a.forma : ''}`, real(a.liquido))}</li>`).join('')}</ul>` : ''}`;
 }
+
+// ---------- Tela: Recibos ----------
+const anosPagos = () => [...new Set([...pagamentos(D).map(x => x.data.slice(0, 4)), hoje().slice(0, 4)])].sort().reverse();
+const anoRecibos = () => { const a = anosPagos(); return a.includes(ui.ano) ? ui.ano : a.find(x => pagamentos(D, x).length) || a[0]; };
+const linhaPago = x => `<li>${linha(x.tipo === 'vale' ? 'recibo-vale' : 'recibo', x.id, `${data(x.data)}, ${x.tipo === 'vale' ? 'adiantamento' : 'recibo ' + x.num}`, [x.forma, x.assinado ? 'assinado' : 'falta assinar'].filter(Boolean).join(', '), real(x.valor))}</li>`;
+function telaRecibos(id) {
+  const ano = anoRecibos(), p = id && pessoa(id), l = pagamentos(D, ano, id), total = soma(l, x => x.valor), semAss = l.filter(x => !x.assinado).length;
+  if (id && !p) { location.hash = '#recibos'; return ''; }
+  $('#topo').innerHTML = topo(p ? p.nome : 'Recibos', `<p class="valor-topo num">${real(total)}</p><p class="topo-frase">${p ? 'recebeu' : 'pagos aos panhadores'} em ${ano}${semAss ? `, ${semAss} sem assinar` : ''}</p>`, p ? '#recibos' : '');
+  const falta = p ? faltaNoRecibo(D, p) : faltaProdutor(D), anos = anosPagos();
+  const aviso = falta.length && !D.exemplo ? `<div class="recado"><span>Para o recibo valer na declaração, falta preencher ${h(falta.join(', ').replace(/, ([^,]*)$/, ' e $1'))}.</span>${faltaProdutor(D).length ? bot('dados-recibo', 'Preencher') : bot('pessoa', 'Preencher', id)}</div>` : '';
+  const botoes = l.length ? `<div class="botoes solto">${bot('relatorio', 'Relatório em PDF', id, 'cheio')}${bot('planilha-recibos', 'Planilha', id, '')}</div>` : '';
+  const escolha = anos.length > 1 ? `<div class="onde"><select id="ano-recibos" aria-label="Ano" style="grid-column:1/-1">${anos.map(a => `<option ${a === ano ? 'selected' : ''}>${a}</option>`).join('')}</select></div>` : '';
+  if (p) return `${recados()}${aviso}${escolha}${botoes}${l.length ? `<ul class="linhas">${[...l].reverse().map(linhaPago).join('')}</ul>` : vazio(`Nenhum pagamento em ${ano}.`)}`;
+  const gente = emOrdem(D.pessoas).map(q => ({ q, x: l.filter(y => y.pessoa === q.id) })).filter(y => y.x.length);
+  return `${recados()}${aviso}${escolha}${botoes}${gente.length ? `${parte('Por panhador')}<ul class="linhas">${gente.map(({ q, x }) => `<li><a class="abre lado" href="#recibos/${h(q.id)}"><span><strong>${h(q.nome)}</strong><small>${x.length} ${x.length === 1 ? 'pagamento' : 'pagamentos'}</small>${lerCpf(q.cpf) ? '' : '<span class="selo">Falta o CPF</span>'}</span><span class="num">${real(soma(x, y => y.valor))}</span></a></li>`).join('')}</ul>
+    ${parte('Todos os recibos')}<ul class="linhas">${[...l].reverse().map(x => linhaPago(x).replace('<strong>', `<strong>${h(pessoa(x.pessoa)?.nome || 'Panhador')}, `)).join('')}</ul>` : vazio(`Nenhum pagamento em ${ano}. Os recibos aparecem aqui quando você faz um acerto ou dá um vale.`)}
+    ${parte('Para valer na declaração', bot('dados-recibo', 'Seus dados'))}<div class="vazio"><ul class="regras"><li>Imprima, peça para a pessoa assinar e guarde o papel.</li><li>O recibo precisa mostrar quem recebeu, o valor, a data e para que foi o pagamento.</li><li>Guarde por pelo menos 5 anos depois de declarar, com o comprovante do Pix quando houver.</li><li>Para empregado, o recibo não substitui o registro no eSocial, o INSS e o FGTS.</li></ul></div>
+    <p class="nota">Baseado no <a href="https://www.gov.br/receitafederal/pt-br/assuntos/orientacao-tributaria/auditoria-fiscal/arquivos/irpf-atividade-rural.pdf" target="_blank" rel="noopener">manual da atividade rural da Receita</a>. Confirme o seu caso com o contador.</p>`;
+}
+$('#tela').addEventListener('change', e => { if (e.target.id === 'ano-recibos') { ui.ano = e.target.value; desenhar(); } });
 
 // ---------- Tela: Sacas ----------
 function telaSacas() {
@@ -413,9 +436,10 @@ function telaContas() {
 
 // ---------- Tela: Ajustes ----------
 function telaAjustes() {
-  $('#topo').innerHTML = topo('Ajustes', '', '#inicio'); const c = D.config, faltam = ligado() ? pendentesDe(D, sinc.base).length : 0;
+  $('#topo').innerHTML = topo('Ajustes'); const c = D.config, faltam = ligado() ? pendentesDe(D, sinc.base).length : 0;
   return `${recados()}${parte('Safra')}<ul class="linhas">${D.safras.map(s => `<li>${linha('safra', s.id, s.nome, s.passada ? 'Só o resumo, para comparar' : s.id === D.safraAtiva ? 'Aberta agora' : 'Toque para abrir', '')}</li>`).join('')}</ul><div class="botoes solto">${bot('nova-safra', 'Começar outra safra', '', '')}</div>
     ${parte('Talhões', bot('talhao', 'Novo talhão'))}<ul class="linhas">${D.talhoes.map(t => `<li>${linha('talhao', t.id, t.nome, [t.ha && num(t.ha) + ' ha', t.pes && num(t.pes) + ' pés', t.variedade].filter(Boolean).join(', '), t.preco ? real(t.preco) : '')}</li>`).join('')}</ul>
+    ${parte('Dados do recibo', bot('dados-recibo', 'Mudar'))}<ul class="linhas"><li><span class="abre lado">Produtor<span>${h(c.produtor || 'sem nome')}</span></span></li><li><span class="abre lado">CPF<span class="num">${h(c.cpfProdutor || 'falta preencher')}</span></span></li><li><span class="abre lado">Cidade<span>${h(c.cidade || 'falta preencher')}</span></span></li></ul>
     ${parte('Medidas e preços', bot('config', 'Mudar'))}<ul class="linhas"><li><span class="abre lado">Fazenda<span>${h(c.fazenda || 'sem nome')}</span></span></li><li><span class="abre lado">Medida da panha<span>${h(c.medida)} de ${num(c.litrosMedida)} litros</span></span></li><li><span class="abre lado">Preço de costume<span class="num">${real(c.preco)}</span></span></li><li><span class="abre lado">Litros da roça por saca<span class="num">${num(c.litrosSaca)}</span></span></li><li><span class="abre lado">Salário mínimo<span class="num">${real(c.salarioMinimo)}</span></span></li></ul>
     ${!NUVEM ? '' : parte('Caderno da família') + (ligado() ? `<div class="vazio"><p>${h(sessao.email)}</p><p>${faltam ? `${faltam} ${faltam === 1 ? 'anotação espera' : 'anotações esperam'} a internet.` : 'Tudo guardado na nuvem.'}${estadoNuvem === 'erro' ? ' A última tentativa falhou; o app tenta de novo sozinho.' : ''}</p><div class="botoes">${bot('juntar', 'Juntar agora')}${bot('sair', 'Sair da conta')}</div></div>` : `<div class="vazio"><p>Entre com a sua conta para anotar junto com a família e guardar tudo na nuvem.</p><div class="botoes">${bot('entrar', 'Entrar', '', 'cheio')}</div></div>`)}
     ${parte('Lavoura', bot('cidade', c.local ? 'Mudar cidade' : 'Escolher cidade'), c.local ? `Previsão do tempo de ${c.local.nome}` : 'Para mostrar a previsão do tempo')}
@@ -426,14 +450,14 @@ function telaAjustes() {
 }
 
 // ---------- Desenhar ----------
-const TELAS = { inicio: telaInicio, panha: telaPanha, gente: telaGente, sacas: telaSacas, adubo: telaAdubo, contas: telaContas, clima: telaClima, preco: telaPreco, ajustes: telaAjustes };
-const ABAS = [['inicio', 'Início'], ['panha', 'Panha'], ['gente', 'Pessoal'], ['sacas', 'Sacas'], ['adubo', 'Produtos'], ['contas', 'Contas'], ['clima', 'Clima']];
+const TELAS = { inicio: telaInicio, panha: telaPanha, gente: telaGente, sacas: telaSacas, adubo: telaAdubo, contas: telaContas, clima: telaClima, preco: telaPreco, recibos: telaRecibos, ajustes: telaAjustes };
+const ABAS = [['inicio', 'Início'], ['panha', 'Panha'], ['gente', 'Pessoal'], ['recibos', 'Recibos'], ['sacas', 'Sacas'], ['adubo', 'Produtos'], ['contas', 'Contas'], ['clima', 'Clima'], ['ajustes', 'Ajustes']];
 let telaAntes = '';
 function desenhar() {
   const [aba, id] = (location.hash.slice(1) || 'inicio').split('/'), nome = TELAS[aba] ? aba : 'inicio';
   const foco = document.activeElement?.dataset?.acao ? { ...document.activeElement.dataset } : null;
-  $('#tela').innerHTML = nome === 'gente' && id ? telaPessoa(id) : TELAS[nome]();
-  $('#abas').innerHTML = ABAS.map(([k, r]) => `<a class="aba" href="#${k}" ${k === nome ? 'aria-current="page"' : ''}>${icone(IC[k])}${r}</a>`).join('');
+  $('#tela').innerHTML = nome === 'gente' && id ? telaPessoa(id) : TELAS[nome](id);
+  $('#abas').innerHTML = `<p class="dono"><strong>${h(D.config.fazenda || 'Caderno da Panha')}</strong><small>${h(nomeSafra())}</small></p>` + ABAS.map(([k, r]) => `<a class="aba" href="#${k}" ${k === nome ? 'aria-current="page"' : ''}>${icone(IC[k])}${r}</a>`).join('');
   if (telaAntes !== location.hash) { scrollTo(0, 0); telaAntes = location.hash; }
   else if (foco) [...document.querySelectorAll('[data-acao]')].find(e => e.dataset.acao === foco.acao && e.dataset.id === foco.id && e.dataset.qtd === foco.qtd)?.focus({ preventScroll: true });
 }
@@ -455,8 +479,8 @@ addEventListener('popstate', () => {
   trocando = false;
   if (destino) { const para = destino; destino = ''; trocarTela(para); }
 });
-$('#abas').addEventListener('click', e => { const a = e.target.closest('a'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); irAba(a.getAttribute('href')); } });
-addEventListener('hashchange', () => { if (location.hash === '#tela') return; if ($('#folha').open) $('#folha').close(); ui.movs = 15; desenhar(); });
+$('#abas').addEventListener('click', e => { const a = e.target.closest('a'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); $('#abas').hidePopover?.(); irAba(a.getAttribute('href')); } });
+addEventListener('hashchange', () => { if (location.hash === '#tela') return; if ($('#folha').open) $('#folha').close(); $('#abas').hidePopover?.(); ui.movs = 15; desenhar(); });
 
 // ---------- Ações ----------
 const opTalhao = () => D.talhoes.map(t => [t.id, t.nome]);
@@ -538,9 +562,9 @@ const ACOES = {
     const p = pessoa(id), usa = p && ['panha', 'vales', 'acertos'].some(l => D[l].some(x => x.pessoa === id));
     abrirForm({ titulo: p ? 'Editar cadastro' : 'Cadastrar panhador',
       campos: [{ n: 'nome', rot: 'Nome', val: p?.nome, obrig: true }, { n: 'modo', rot: 'Recebe por', tipo: 'select', val: p?.modo || 'medida', op: [['medida', maiuscula(D.config.medida)], ['diaria', 'Diária']], meio: true }, { n: 'diaria', rot: 'Valor da diária', tipo: 'dinheiro', val: p?.diaria, meio: true },
-        { n: 'fone', rot: 'Telefone', tipo: 'fone', val: p?.fone, meio: true }, { n: 'pix', rot: 'Chave Pix', val: p?.pix, meio: true }, { n: 'cpf', rot: 'CPF', val: p?.cpf, dica: 'Se preencher, sai no recibo.' }, ...(p ? [{ n: 'ativo', rot: 'Está na panha', tipo: 'check', val: p.ativo }] : [])],
-      checar: v => ({ ...(v.modo === 'diaria' && !v.diaria && { diaria: 'Diga quanto vale o dia.' }), ...(D.pessoas.some(x => x.id !== id && x.nome.toLowerCase() === v.nome.toLowerCase()) && { nome: 'Já existe alguém com esse nome. Acrescente o sobrenome ou apelido.' }) }),
-      aoSalvar: v => mudar(() => salvarEm('pessoas', p, v, { ativo: true }), p ? 'Cadastro salvo' : `${v.nome} entrou no caderno`),
+        { n: 'fone', rot: 'Telefone', tipo: 'fone', val: p?.fone, meio: true }, { n: 'pix', rot: 'Chave Pix', val: p?.pix, meio: true }, { n: 'cpf', rot: 'CPF', val: p?.cpf, dica: 'Sem ele, o recibo pode não valer na declaração.', teclado: 'numeric' }, ...(p ? [{ n: 'ativo', rot: 'Está na panha', tipo: 'check', val: p.ativo }] : [])],
+      checar: v => ({ ...(v.cpf && !lerCpf(v.cpf) && { cpf: 'Este CPF não confere. Veja os números.' }), ...(lerCpf(v.cpf) && D.pessoas.some(x => x.id !== id && lerCpf(x.cpf) === lerCpf(v.cpf)) && { cpf: 'Outro panhador já está com este CPF.' }), ...(v.modo === 'diaria' && !v.diaria && { diaria: 'Diga quanto vale o dia.' }), ...(D.pessoas.some(x => x.id !== id && x.nome.toLowerCase() === v.nome.toLowerCase()) && { nome: 'Já existe alguém com esse nome. Acrescente o sobrenome ou apelido.' }) }),
+      aoSalvar: v => mudar(() => salvarEm('pessoas', p, { ...v, cpf: lerCpf(v.cpf) }, { ativo: true }), p ? 'Cadastro salvo' : `${v.nome} entrou no caderno`),
       apagar: p && !usa ? () => { mudar(() => tirar('pessoas', id), `${p.nome} saiu do caderno`); location.hash = '#gente'; } : null });
   },
   vale(id, e, v0) {
@@ -566,18 +590,23 @@ const ACOES = {
       aoSalvar: v => { let a; lembrarForma(v.forma); mudar(() => { a = fazerAcerto(D, { pessoa: id, ...v }); }, `Acerto de ${real(v.pagar)} fechado`); ACOES.recibo(a.id); } });
   },
   recibo(id) {
-    const a = D.acertos.find(x => x.id === id), p = pessoa(a.pessoa), txt = textoRecibo(a, p), dlg = $('#folha');
-    const arq = new File([pdfRecibo(dadosRecibo(a, p))], `recibo-${p.nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').toLowerCase()}-${a.data}.pdf`, { type: 'application/pdf' });
-    const envia = !!navigator.canShare?.({ files: [arq] });
-    dlg.innerHTML = `<div class="folha"><h2 id="folha-titulo">Recibo de ${h(p.nome)}</h2><p class="recibo">${h(txt)}</p><div class="acoes">${envia ? '<button type="button" class="botao cheio" data-r="enviar">Enviar PDF</button>' : ''}<button type="button" class="botao ${envia ? '' : 'cheio'}" data-r="baixar">Baixar PDF</button><button type="button" class="botao" data-r="texto">Enviar só o texto</button>${podeDesfazer(D, id) ? '<button type="button" class="botao perigo" data-r="desfazer">Desfazer acerto</button>' : ''}<button type="button" class="botao" data-folha="fechar">Fechar</button></div></div>`;
-    dlg.querySelector('.folha').onclick = async e => {
-      const r = e.target.dataset.r;
-      if (r === 'enviar') { try { await navigator.share({ files: [arq] }); } catch (x) { if (x.name !== 'AbortError') { baixar(arq.name, arq, arq.type); avisar('Não consegui abrir o envio, então baixei o PDF.'); } } }
-      if (r === 'baixar') { baixar(arq.name, arq, arq.type); avisar('Recibo salvo nos downloads.'); }
-      if (r === 'texto') compartilhar(txt);
-      if (r === 'desfazer') { dlg.close(); mudar(() => desfazerAcerto(D, id), 'Acerto desfeito'); }
-    };
-    if (!dlg.open) dlg.showModal();
+    const a = D.acertos.find(x => x.id === id), p = pessoa(a.pessoa);
+    mostrarPdf({ titulo: `Recibo de ${p.nome}`, txt: textoRecibo(a, p), arq: arquivoPdf(`recibo-${a.num}-${p.nome}-${a.data}`, pdfRecibo(dadosRecibo(a, p))), registro: a, falta: faltaNoRecibo(D, p), desfazer: podeDesfazer(D, id) && (() => mudar(() => desfazerAcerto(D, id), 'Acerto desfeito')) });
+  },
+  'recibo-vale'(id) {
+    const v = D.vales.find(x => x.id === id), p = pessoa(v.pessoa), dia = comoData(v.data).toLocaleDateString('pt-BR');
+    mostrarPdf({ titulo: `Adiantamento de ${p.nome}`, txt: `Recibo de adiantamento\nPanhador: ${p.nome}\nValor: ${real(v.valor)}\nPago em ${data(v.data)}${v.forma ? ', ' + v.forma : ''}`, registro: v, falta: faltaNoRecibo(D, p),
+      arq: arquivoPdf(`adiantamento-${p.nome}-${v.data}`, pdfRecibo({ ...partesRecibo(p), titulo: 'Recibo de adiantamento', servico: 'adiantamento por conta da colheita manual de café, a descontar no próximo acerto', linhas: [], somas: [], pago: real(v.valor), centavos: v.valor, dia, forma: comoPagou(v.forma) })) });
+  },
+  relatorio(id) {
+    const ano = anoRecibos(), l = pagamentos(D, ano, id), gente = emOrdem(D.pessoas).filter(p => l.some(x => x.pessoa === p.id)), c = D.config, total = real(soma(l, x => x.valor));
+    const grupos = gente.map(p => { const x = l.filter(y => y.pessoa === p.id); return { nome: p.nome, cpf: lerCpf(p.cpf), total: real(soma(x, y => y.valor)), linhas: x.map(y => [comoData(y.data).toLocaleDateString('pt-BR'), y.tipo === 'vale' ? 'Adiantamento' : y.num, y.forma || 'não anotada', real(y.valor)]) }; });
+    mostrarPdf({ titulo: `Pagamentos de ${ano}`, txt: [`Pagamentos da panha em ${ano}`, ...grupos.map(g => `${g.nome}: ${g.total}`), `Total: ${total}`].join('\n'), falta: [...faltaProdutor(D), ...gente.filter(p => !lerCpf(p.cpf)).map(p => `o CPF de ${p.nome}`)],
+      arq: arquivoPdf(`pagamentos-${ano}${id ? '-' + pessoa(id).nome : ''}`, pdfRelatorio({ titulo: `Pagamentos da panha de café em ${ano}`, quem: [[c.produtor, lerCpf(c.cpfProdutor) && `CPF ${c.cpfProdutor}`, c.fazenda, c.cidade].filter(Boolean).join(', ')].filter(Boolean), grupos, total, nota: 'Valores pela data em que foram pagos. Este relatório é um resumo para o livro-caixa e não substitui os recibos assinados.' })) });
+  },
+  'planilha-recibos'(id) {
+    const ano = anoRecibos();
+    planilha(`recibos-${ano}`, [['Pago em', 'Recibo', 'Panhador', 'CPF', 'Forma', 'Valor', 'Assinado'], ...pagamentos(D, ano, id).map(x => [comoData(x.data).toLocaleDateString('pt-BR'), x.tipo === 'vale' ? 'Adiantamento' : 'nº ' + x.num, pessoa(x.pessoa)?.nome, pessoa(x.pessoa)?.cpf, x.forma, x.valor / 100, x.assinado ? 'Sim' : 'Não'])]);
   },
 
   secagem(id) {
@@ -670,9 +699,15 @@ const ACOES = {
     abrirForm({ titulo: t ? 'Editar talhão' : 'Novo talhão', campos: [{ n: 'nome', rot: 'Nome', val: t?.nome, obrig: true }, { n: 'ha', rot: 'Área (hectares)', tipo: 'numero', val: t?.ha, meio: true }, { n: 'pes', rot: 'Pés de café', tipo: 'numero', val: t?.pes, meio: true }, { n: 'variedade', rot: 'Variedade', val: t?.variedade, meio: true, lista: ['Mundo Novo', 'Catuaí Vermelho', 'Catuaí Amarelo', 'Arara', 'Bourbon', 'Catucaí', 'Conilon'] }, { n: 'preco', rot: `Preço do ${D.config.medida}`, tipo: 'dinheiro', val: t?.preco, meio: true }],
       aoSalvar: v => mudar(() => salvarEm('talhoes', t, v), `${v.nome} salvo`), apagar: t && !usa && D.talhoes.length > 1 ? () => mudar(() => tirar('talhoes', id), `${t.nome} apagado`) : null });
   },
+  'dados-recibo'() {
+    const c = D.config;
+    abrirForm({ titulo: 'Seus dados no recibo', texto: 'Ficam só neste aparelho e saem nos recibos.', campos: [{ n: 'produtor', rot: 'Nome completo de quem declara', val: c.produtor, obrig: true }, { n: 'cpfProdutor', rot: 'CPF', val: c.cpfProdutor, teclado: 'numeric' }, { n: 'cidade', rot: 'Cidade da lavoura', val: c.cidade || c.local?.nome || '', obrig: true }],
+      checar: v => v.cpfProdutor && !lerCpf(v.cpfProdutor) ? { cpfProdutor: 'Este CPF não confere. Veja os números.' } : {},
+      aoSalvar: v => mudar(() => Object.assign(c, v, { cpfProdutor: lerCpf(v.cpfProdutor) }), 'Dados salvos') });
+  },
   config() {
     const c = D.config;
-    abrirForm({ titulo: 'Medidas e preços', campos: [{ n: 'fazenda', rot: 'Nome da fazenda ou sítio', val: c.fazenda }, { n: 'produtor', rot: 'Nome do produtor', val: c.produtor, dica: 'Sai no recibo.' }, { n: 'cafe', rot: 'Café da lavoura', tipo: 'select', val: cafe(), op: [['arabica', 'Arábica'], ['conilon', 'Conilon ou robusta']], dica: 'Define qual cotação aparece.' }, { n: 'medida', rot: 'Como chama a medida', tipo: 'select', val: c.medida, op: ['balaio', 'saco', 'jacá', 'alqueire', 'latão'].map(x => [x, x]), meio: true }, { n: 'litrosMedida', rot: 'Litros em cada', tipo: 'numero', val: c.litrosMedida, obrig: true, meio: true },
+    abrirForm({ titulo: 'Medidas e preços', campos: [{ n: 'fazenda', rot: 'Nome da fazenda ou sítio', val: c.fazenda }, { n: 'cafe', rot: 'Café da lavoura', tipo: 'select', val: cafe(), op: [['arabica', 'Arábica'], ['conilon', 'Conilon ou robusta']], dica: 'Define qual cotação aparece.' }, { n: 'medida', rot: 'Como chama a medida', tipo: 'select', val: c.medida, op: ['balaio', 'saco', 'jacá', 'alqueire', 'latão'].map(x => [x, x]), meio: true }, { n: 'litrosMedida', rot: 'Litros em cada', tipo: 'numero', val: c.litrosMedida, obrig: true, meio: true },
       { n: 'preco', rot: 'Preço de costume', tipo: 'dinheiro', val: c.preco, meio: true }, { n: 'litrosSaca', rot: 'Litros por saca pronta', tipo: 'numero', val: c.litrosSaca, obrig: true, meio: true }, { n: 'salarioMinimo', rot: 'Salário mínimo', tipo: 'dinheiro', val: c.salarioMinimo, obrig: true, meio: true, dica: 'Se o sindicato da região tiver piso maior, use o piso.' }, { n: 'funrural', rot: 'Funrural e Senar (%)', tipo: 'numero', val: c.funrural, zero: true, meio: true, dica: 'Confirme com o contador.' }],
       resumo: v => linhaRes('Mínimo garantido por dia', real(Math.round(v.salarioMinimo / 26))), aoSalvar: v => mudar(() => Object.assign(c, v), 'Ajustes salvos') });
   },
@@ -715,6 +750,23 @@ document.addEventListener('change', e => {
 });
 
 // ---------- Recibo, cópia e planilha ----------
+const arquivoPdf = (nome, bytes) => new File([bytes], nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '-').toLowerCase() + '.pdf', { type: 'application/pdf' });
+function mostrarPdf({ titulo, txt, arq, registro, falta = [], desfazer }) {
+  const dlg = $('#folha'), envia = !!navigator.canShare?.({ files: [arq] });
+  dlg.innerHTML = `<div class="folha"><h2 id="folha-titulo">${h(titulo)}</h2>${falta.length ? alerta(`Para valer na declaração, falta ${falta.join(', ').replace(/, ([^,]*)$/, ' e $1')}.`) : ''}<p class="recibo">${h(txt)}</p>${registro ? `<label class="marca-ass"><input type="checkbox" data-r="assinado" ${registro.assinado ? 'checked' : ''}> A pessoa já assinou o papel</label>` : ''}
+    <div class="acoes">${envia ? '<button type="button" class="botao cheio" data-r="enviar">Enviar PDF</button>' : ''}<button type="button" class="botao ${envia ? '' : 'cheio'}" data-r="baixar">Baixar PDF</button><button type="button" class="botao" data-r="texto">Enviar só o texto</button>${desfazer ? '<button type="button" class="botao perigo" data-r="desfazer">Desfazer acerto</button>' : ''}<button type="button" class="botao" data-folha="fechar">Fechar</button></div></div>`;
+  dlg.querySelector('.folha').onclick = async e => {
+    const r = e.target.dataset.r;
+    if (r === 'enviar') { try { await navigator.share({ files: [arq] }); } catch (x) { if (x.name !== 'AbortError') { baixar(arq.name, arq, arq.type); avisar('Não consegui abrir o envio, então baixei o PDF.'); } } }
+    if (r === 'baixar') { baixar(arq.name, arq, arq.type); avisar('PDF salvo nos downloads.'); }
+    if (r === 'texto') compartilhar(txt);
+    if (r === 'assinado') { const sim = e.target.checked; mudar(() => { if (sim) registro.assinado = true; else delete registro.assinado; }); }
+    if (r === 'desfazer') { dlg.close(); desfazer(); }
+  };
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+}
+const partesRecibo = p => ({ fazenda: D.config.fazenda, cidade: D.config.cidade, produtor: D.config.produtor, cpfProdutor: lerCpf(D.config.cpfProdutor), nome: p.nome, cpf: lerCpf(p.cpf) });
 function contaRecibo(a) {
   const x = D.panha.filter(p => p.acerto === a.id), vales = D.vales.filter(v => v.acerto === a.id);
   return { x, t: totalPanha(x), vales: vales.filter(v => v.valor > 0), antes: -soma(vales.filter(v => v.valor < 0), v => v.valor) };
@@ -722,14 +774,14 @@ function contaRecibo(a) {
 const sobraRecibo = a => a.sobra > 0 ? `Falta pagar no próximo acerto: ${real(a.sobra)}` : a.sobra < 0 ? `Vale que fica para o próximo acerto: ${real(-a.sobra)}` : '';
 function textoRecibo(a, p) {
   const { x, t, vales, antes } = contaRecibo(a), de = x.map(y => y.data).sort()[0];
-  return [`Recibo de pagamento${D.config.fazenda ? ', ' + D.config.fazenda : ''}`, `Panhador: ${p.nome}`, de && `Serviço de ${data(de)} a ${data(a.ate)} (${a.dias} ${a.dias === 1 ? 'dia' : 'dias'})`, '',
+  return [`Recibo ${numeroRecibo(a)}${D.config.fazenda ? ', ' + D.config.fazenda : ''}`, `Panhador: ${p.nome}`, de && `Serviço de ${data(de)} a ${data(a.ate)} (${a.dias} ${a.dias === 1 ? 'dia' : 'dias'})`, '',
     t.medidas && `${medida(t.medidas)}: ${real(soma(x.filter(ehMedida), valorPanha))}`, t.diarias && `${num(t.diarias)} ${t.diarias === 1 ? 'diária' : 'diárias'}: ${real(soma(x.filter(y => !ehMedida(y)), valorPanha))}`, antes && `Ficou do acerto anterior: ${real(antes)}`, vales.length && `Vales descontados: − ${real(soma(vales, v => v.valor))}`, a.complemento && `Complemento: ${real(a.complemento)}`,
     `Valor pago: ${real(a.liquido)}`, sobraRecibo(a) || null, '', `Pago em ${data(a.data)}, ${a.forma}`].filter(l => l || l === '').join('\n');
 }
-const comoPagou = f => ({ 'Dinheiro em mãos': 'em dinheiro, em mãos', Dinheiro: 'em dinheiro', Pix: 'por Pix', 'Transferência': 'por transferência', Cheque: 'em cheque' })[f] || 'pagos';
+const comoPagou = f => ({ 'Dinheiro em mãos': 'em dinheiro, em mãos', Dinheiro: 'em dinheiro', Pix: 'por Pix', 'Transferência': 'por transferência', Cheque: 'em cheque' })[f] || (f ? `por ${f.toLowerCase()}` : 'pagos');
 function dadosRecibo(a, p) {
-  const { x, vales, antes } = contaRecibo(a), cheia = d => comoData(d).toLocaleDateString('pt-BR'), dias = x.map(y => y.data).sort();
-  return { fazenda: D.config.fazenda, produtor: D.config.produtor, nome: p.nome, cpf: p.cpf, pago: real(a.liquido), centavos: a.liquido, dia: cheia(a.data), forma: comoPagou(a.forma), sobra: sobraRecibo(a),
+  const { x, vales, antes } = contaRecibo(a), cheia = d => comoData(d).toLocaleDateString('pt-BR'), dias = x.map(y => y.data).sort(), adiantado = soma(vales.filter(v => v.tipo === 'dinheiro'), v => v.valor);
+  return { ...partesRecibo(p), num: numeroRecibo(a), adiantado: adiantado ? `Também já tinha recebido ${real(adiantado)} em adiantamentos, nos dias descritos acima.` : '', pago: real(a.liquido), centavos: a.liquido, dia: cheia(a.data), forma: comoPagou(a.forma), sobra: sobraRecibo(a),
     periodo: dias.length ? `Serviço de ${cheia(dias[0])} a ${cheia(a.ate)}, ${a.dias} ${a.dias === 1 ? 'dia' : 'dias'}` : '',
     linhas: [...x].sort((m, n) => m.data.localeCompare(n.data)).map(y => [cheia(y.data), talhao(y.talhao)?.nome || '', y.tipo === 'diaria' ? `${num(y.qtd)} diária` : medida(y.qtd), real(y.preco), real(valorPanha(y))]),
     somas: [a.bruto && ['Produção e diárias', real(a.bruto)], antes && ['Ficou do acerto anterior', real(antes)], ...vales.map(v => [`${VALES[v.tipo]}, ${cheia(v.data)}`, '- ' + real(v.valor)]), a.complemento && ['Complemento', real(a.complemento)]].filter(Boolean) };

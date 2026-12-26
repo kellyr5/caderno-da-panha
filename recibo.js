@@ -51,13 +51,21 @@ function porExtenso(centavos) {
   return [reais && `${r} ${reais === 1 ? 'real' : 'reais'}`, cent && `${ate999(cent)} ${cent === 1 ? 'centavo' : 'centavos'}`].filter(Boolean).join(' e ') || 'zero real';
 }
 
-// d: { fazenda, produtor, nome, cpf, periodo, linhas: [[dia, talhão, quantidade, preço, valor]], somas: [[texto, valor]], pago, centavos, dia, forma, sobra }
+// Assinaturas com o CPF embaixo do nome.
+function assinaturas(p, d) {
+  const { esq, dir } = p;
+  p.y -= 56; p.risco(esq, 285, 0); p.risco(310, dir, 0); p.y -= 14;
+  p.texto(quebrar(d.nome, 10, 230)[0], esq, 10); p.texto(quebrar(d.produtor || 'Produtor', 10, 230)[0], 310, 10); p.y -= 13;
+  p.texto(`Quem recebeu${d.cpf ? `, CPF ${d.cpf}` : ''}`, esq, 9); p.texto(`Quem pagou${d.cpfProdutor ? `, CPF ${d.cpfProdutor}` : ''}`, 310, 9);
+}
+// d: { titulo, num, fazenda, cidade, produtor, cpfProdutor, nome, cpf, periodo, servico, linhas: [[dia, talhão, quantidade, preço, valor]], somas: [[texto, valor]], pago, centavos, dia, forma, adiantado, sobra }
 function pdfRecibo(d) {
   const p = novoPdf(), { esq, dir } = p, cols = [esq, 125, 335, 430, dir];
-  p.y -= 10; p.texto('Recibo de pagamento', esq, 20, { forte: true }); p.texto(d.pago, dir, 20, { forte: true, direita: true }); p.y -= 18;
-  p.texto('Panha de café', esq, 11); p.y -= 14; p.risco(); p.y -= 22;
-  if (d.fazenda || d.produtor) p.paragrafo(`Quem paga: ${[d.produtor, d.fazenda].filter(Boolean).join(', ')}`);
+  p.y -= 10; p.texto(d.titulo || 'Recibo de pagamento', esq, 20, { forte: true }); p.texto(d.pago, dir, 20, { forte: true, direita: true }); p.y -= 18;
+  p.texto(d.num ? `Número ${d.num}` : 'Panha de café', esq, 11); p.y -= 14; p.risco(); p.y -= 22;
+  if (d.fazenda || d.produtor) p.paragrafo(`Quem paga: ${[d.produtor, d.cpfProdutor && `CPF ${d.cpfProdutor}`, d.fazenda, d.cidade].filter(Boolean).join(', ')}`);
   p.paragrafo(`Quem recebe: ${d.nome}${d.cpf ? `, CPF ${d.cpf}` : ''}`);
+  p.paragrafo(`Serviço: ${d.servico || 'colheita manual de café'}`);
   if (d.periodo) p.paragrafo(d.periodo);
   if (d.linhas.length) {
     const cabeca = () => { ['Dia', 'Talhão', 'Quantidade', 'Preço', 'Valor'].forEach((t, i) => p.texto(t, cols[i], 10, { forte: true, direita: i > 1 })); p.y -= 7; p.risco(); p.y -= 15; };
@@ -66,14 +74,28 @@ function pdfRecibo(d) {
   }
   p.y -= 6;
   for (const [t, v] of d.somas) { p.cabe(18); p.texto(t, esq, 11); p.texto(v, dir, 11, { direita: true }); p.y -= 18; }
-  p.cabe(190); p.y -= 4; p.risco(); p.y -= 22;
+  p.cabe(230); p.y -= 4; p.risco(); p.y -= 22;
   const ext = porExtenso(d.centavos);
-  p.paragrafo(`Recebi ${d.pago}${ext ? ` (${ext})` : ''}, ${d.forma}, pela panha de café descrita neste recibo.`, 12, { forte: true });
+  p.paragrafo(`Recebi${d.produtor ? ` de ${d.produtor}` : ''} ${d.pago}${ext ? ` (${ext})` : ''}, ${d.forma}, pelo serviço descrito neste recibo.`, 12, { forte: true });
+  if (d.adiantado) p.paragrafo(d.adiantado);
   if (d.sobra) p.paragrafo(d.sobra);
-  p.y -= 6; p.paragrafo(`Data: ${d.dia}`);
-  p.y -= 56; p.risco(esq, 285, 0); p.risco(310, dir, 0); p.y -= 14;
-  p.texto(quebrar(d.nome, 10, 230)[0], esq, 10); p.texto(quebrar(d.produtor || 'Produtor', 10, 230)[0], 310, 10); p.y -= 13;
-  p.texto('Quem recebeu', esq, 9); p.texto('Quem pagou', 310, 9);
+  p.y -= 6; p.paragrafo([d.cidade, d.dia].filter(Boolean).join(', '));
+  assinaturas(p, d);
   return p.bytes();
 }
-if (typeof module !== 'undefined') module.exports = { pdfRecibo, porExtenso, quebrar, larguraTexto };
+
+// d: { titulo, quem: [linhas], grupos: [{ nome, cpf, linhas: [[data, recibo, forma, valor]], total }], total, nota }
+function pdfRelatorio(d) {
+  const p = novoPdf(), { esq, dir } = p, cols = [esq, 125, 290, dir];
+  p.y -= 10; p.paragrafo(d.titulo, 18, { forte: true }); d.quem.forEach(t => p.paragrafo(t)); p.y -= 2; p.risco(); p.y -= 6;
+  for (const g of d.grupos) {
+    const cabeca = () => { ['Pago em', 'Recibo', 'Forma', 'Valor'].forEach((t, i) => p.texto(t, cols[i], 10, { forte: true, direita: i > 2 })); p.y -= 7; p.risco(); p.y -= 15; };
+    p.cabe(90); p.y -= 18; p.paragrafo(`${g.nome}, ${g.cpf ? `CPF ${g.cpf}` : 'sem CPF anotado'}`, 12, { forte: true }); p.y -= 2; cabeca();
+    for (const l of g.linhas) { if (!p.cabe(18)) cabeca(); l.forEach((t, i) => p.texto(t, cols[i], 10, { direita: i > 2 })); p.y -= 6; p.risco(esq, dir, 0.88); p.y -= 13; }
+    p.cabe(18); p.texto('Soma', esq, 11, { forte: true }); p.texto(g.total, dir, 11, { forte: true, direita: true }); p.y -= 16;
+  }
+  p.cabe(90); p.y -= 8; p.risco(esq, dir, 0); p.y -= 20; p.texto('Total pago', esq, 14, { forte: true }); p.texto(d.total, dir, 14, { forte: true, direita: true }); p.y -= 24;
+  p.paragrafo(d.nota, 9);
+  return p.bytes();
+}
+if (typeof module !== 'undefined') module.exports = { pdfRecibo, pdfRelatorio, porExtenso, quebrar, larguraTexto };
