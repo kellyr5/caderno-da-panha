@@ -99,3 +99,13 @@ test('cópia estragada é recusada', () => {
   ok.ok(R.backupValido(JSON.parse(JSON.stringify(R.dadosExemplo())))); ok.ok(!R.backupValido({})); ok.ok(!R.backupValido(null));
   const D = R.dadosVazios(); D.panha = [null]; ok.ok(!R.backupValido(D));
 });
+test('cotação: lê o quadro do Cepea, compara com o dia anterior e recusa número absurdo', async () => {
+  const { lerQuadro, juntar } = await import('./buscar-cotacao.mjs');
+  const q = lerQuadro('<tfoot><td>Cepea</td></tfoot><tbody><tr><td>23/12/2026</td><td><span>Café Arábica</span> <span>sc de 60kg</span></td><td>R$ <span class="maior">1.737,00</span></td></tr></tbody>');
+  ok.deepEqual(q, { data: '2026-12-23', valor: 173700 }); ok.ok(!lerQuadro('<html>403</html>'));
+  const l = juntar([{ data: '2026-12-22', valor: 170000 }], q, '2026-12-26');
+  ok.equal(l.length, 2); ok.equal(juntar(l, q, '2026-12-26').length, 2);
+  ok.throws(() => juntar(l, { data: '2026-12-24', valor: 17370000 }, '2026-12-26')); ok.throws(() => juntar(l, { data: '2026-12-24', valor: 60000 }, '2026-12-26')); ok.throws(() => juntar(l, { data: '2027-01-01', valor: 173700 }, '2026-12-26'));
+  ok.equal(R.cotacaoAtual({ arabica: l }, 'arabica').varia.toFixed(2), '2.18'); ok.equal(R.cotacaoAtual({ arabica: [q] }, 'arabica').varia, null);
+  ok.equal(R.cotacaoAtual(null, 'arabica'), null); ok.equal(R.cotacaoAtual({ arabica: [{ data: '<b>', valor: 1 }] }, 'arabica'), null);
+});

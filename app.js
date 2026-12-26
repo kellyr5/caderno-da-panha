@@ -147,6 +147,22 @@ const bot = (acao, rot, id = '', classe = 'pequeno') => `<button type="button" c
 const vazio = t => `<div class="vazio"><p>${h(t)}</p></div>`;
 const linha = (acao, id, titulo, sub, valor, classe = '') => `<button type="button" class="abre lado" data-acao="${acao}" data-id="${h(id)}"><span><strong>${h(titulo)}</strong>${sub ? `<small>${h(sub)}</small>` : ''}</span><span class="num ${classe}">${h(valor)}</span></button>`;
 
+// ---------- Cotação da saca ----------
+let cotacao = null;
+const CAFES = { arabica: 'arábica', conilon: 'conilon' };
+const cafe = () => CAFES[D.config.cafe] ? D.config.cafe : 'arabica';
+const cotada = () => cotacaoAtual(cotacao, cafe());
+async function buscarCotacao() {
+  try { const r = await fetch('cotacao.json', { cache: 'no-cache' }); if (!r.ok) return; cotacao = await r.json(); desenhar(); } catch { /* sem sinal: fica como está */ }
+}
+function faixaCotacao(sacas = 0) {
+  const c = cotada(); if (!c) return '';
+  const v = c.varia === null ? '' : Math.abs(c.varia) < 0.05 ? 'igual ao dia anterior' : `${c.varia > 0 ? '▲ subiu' : '▼ caiu'} ${num(Math.abs(c.varia), 1)}%`;
+  return `<section class="cotacao" aria-label="Cotação do café"><div><p>Saca do ${CAFES[cafe()]}</p><p class="preco-saca num">${real(c.valor)}</p></div>
+    <p class="de-onde">${v ? `<b class="${c.varia > 0.05 ? 'entra' : c.varia < -0.05 ? 'deve' : ''}">${v}</b>` : ''}<span>${c.data < somaDias(hoje(), -6) ? 'Preço antigo, de' : 'Preço de'} ${data(c.data)}</span><a href="https://www.cepea.org.br/br/indicador/cafe.aspx" target="_blank" rel="noopener">Fonte: Cepea/Esalq</a></p>
+    ${sacas > 0 ? `<p class="vale-hoje">${sacas === 1 ? 'A saca guardada vale' : `As ${sc(sacas)} guardadas valem`} perto de <b class="num">${real(Math.round(sacas * c.valor))}</b>, antes dos descontos.</p>` : ''}</section>`;
+}
+
 // ---------- Tela: Panha do dia ----------
 function telaPanha() {
   // Cada dia abre no talhão onde a panha estava.
@@ -164,8 +180,8 @@ function telaPanha() {
     <div class="conta-dia"><p class="grande num">${num(tot.medidas)}<small>${h(tot.medidas === 1 ? D.config.medida : plural(D.config.medida))}</small></p>
       <dl><dt>Litros</dt><dd class="num">${num(litros)}</dd><dt>Dá perto de</dt><dd class="num">${sc(arred(litros / D.config.litrosSaca, 1))}</dd><dt>Panha</dt><dd class="num">${real(tot.valor)}</dd></dl></div>`);
   const ativos = D.pessoas.filter(p => p.ativo || doDia.some(x => x.pessoa === p.id)).sort((a, b) => (a.modo === 'diaria') - (b.modo === 'diaria') || a.nome.localeCompare(b.nome, 'pt-BR'));
-  if (!ativos.length) return `${recados()}<div class="vazio"><p>Cadastre quem vai panhar. Depois é só tocar no + a cada ${h(D.config.medida)} medido.</p><div class="botoes">${bot('pessoa', 'Cadastrar panhador', '', 'cheio')}${D.panha.length || D.compras.length || D.despesas.length ? '' : bot('exemplo', 'Ver com dados de exemplo', '', '')}</div></div>`;
-  return `${recados()}<div class="onde"><select id="qual-talhao" aria-label="Talhão">${D.talhoes.map(t => `<option value="${h(t.id)}" ${t.id === ui.talhao ? 'selected' : ''}>${h(t.nome)}</option>`).join('')}</select>
+  if (!ativos.length) return `${recados()}${faixaCotacao()}<div class="vazio"><p>Cadastre quem vai panhar. Depois é só tocar no + a cada ${h(D.config.medida)} medido.</p><div class="botoes">${bot('pessoa', 'Cadastrar panhador', '', 'cheio')}${D.panha.length || D.compras.length || D.despesas.length ? '' : bot('exemplo', 'Ver com dados de exemplo', '', '')}</div></div>`;
+  return `${recados()}${faixaCotacao()}<div class="onde"><select id="qual-talhao" aria-label="Talhão">${D.talhoes.map(t => `<option value="${h(t.id)}" ${t.id === ui.talhao ? 'selected' : ''}>${h(t.nome)}</option>`).join('')}</select>
       <div class="par" role="group" aria-label="Onde o café foi colhido">${['pano', 'chao'].map(t => `<button type="button" data-acao="tipo" data-id="${t}" aria-pressed="${ui.tipo === t}">${TIPOS[t]}</button>`).join('')}</div>
       <button type="button" class="preco" data-acao="preco"><span>Preço do ${h(D.config.medida)} <b class="num">${precoAtual() ? real(precoAtual()) : 'sem preço'}</b></span><span>Mudar</span></button></div>
     <ul class="linhas">${ativos.map(p => linhaPanhador(p, doDia.filter(x => x.pessoa === p.id))).join('')}</ul>
@@ -220,7 +236,7 @@ function telaSacas() {
   $('#topo').innerHTML = topo('Sacas', `<p class="grande num" style="margin-top:12px">${num(r.guardadas, 1)}<small>${r.guardadas === 1 ? 'saca guardada' : 'sacas guardadas'}</small></p>
     <p class="topo-frase">${r.rendimento ? `Cada saca de 60 kg está saindo com ${num(r.rendimento)} litros da roça` : `Estimativa de ${num(D.config.litrosSaca)} litros da roça por saca de 60 kg`}</p>`);
   const tal = D.talhoes.map(t => ({ t, r: resumoTalhao(D, t.id) })).filter(x => x.r.litros || x.r.panha || x.r.adubo);
-  return `${recados()}<ol class="caminho" style="margin:0;padding-left:0;list-style:none"><li><b class="num">${num(r.litros, 0)}</b><span>litros colhidos</span></li><li><b class="num">${num(r.estimadas, 1)}</b><span>sacas estimadas</span></li><li><b class="num">${num(r.prontas, 1)}</b><span>sacas prontas</span></li><li><b class="num">${num(r.vendidas, 1)}</b><span>sacas vendidas</span></li></ol>
+  return `${recados()}${faixaCotacao(r.guardadas)}<ol class="caminho" style="margin:0;padding-left:0;list-style:none"><li><b class="num">${num(r.litros, 0)}</b><span>litros colhidos</span></li><li><b class="num">${num(r.estimadas, 1)}</b><span>sacas estimadas</span></li><li><b class="num">${num(r.prontas, 1)}</b><span>sacas prontas</span></li><li><b class="num">${num(r.vendidas, 1)}</b><span>sacas vendidas</span></li></ol>
     ${r.guardadas < 0 ? '<div class="recado"><span>Há mais sacas vendidas do que prontas. Confira os lotes.</span></div>' : ''}
     ${parte('Lotes prontos', bot('lote', 'Novo lote'), 'Café já seco e beneficiado')}${lotes.length ? `<ul class="linhas">${lotes.map(l => `<li>${linha('lote', l.id, l.nome || 'Lote', [data(l.data), talhao(l.talhao)?.nome, l.bebida && 'bebida ' + l.bebida.toLowerCase(), l.local].filter(Boolean).join(', '), sc(l.sacas))}</li>`).join('')}</ul>` : vazio('Quando o café voltar da máquina, anote aqui quantas sacas de 60 kg deu.')}
     ${parte('Vendas', bot('venda', 'Nova venda'), r.precoMedio ? `Preço médio de ${real(r.precoMedio)} por saca` : '')}${vendas.length ? `<ul class="linhas">${vendas.map(v => `<li>${linha('venda', v.id, `${sc(v.sacas)}${v.comprador ? ' para ' + v.comprador : ''}`, `${data(v.data)}, ${real(v.preco)} a saca, ${v.pago ? 'recebida' : 'a receber'}`, real(liquidoVenda(v)), v.pago ? 'entra' : '')}</li>`).join('')}</ul>` : vazio('Nenhuma venda nesta safra.')}
@@ -392,7 +408,7 @@ const ACOES = {
     abrirForm({ titulo: x ? 'Editar venda' : 'Nova venda', campos: [{ n: 'sacas', rot: 'Sacas', tipo: 'numero', val: x?.sacas, obrig: true, meio: true }, { n: 'preco', rot: 'Preço da saca', tipo: 'dinheiro', val: x?.preco, obrig: true, meio: true }, { n: 'comprador', rot: 'Comprador', val: x?.comprador, meio: true, lista: usados('vendas', 'comprador') }, { n: 'data', rot: 'Dia da venda', tipo: 'data', val: x?.data || hoje(), meio: true },
       { n: 'funrural', rot: 'Funrural e Senar (%)', tipo: 'numero', val: x?.funrural ?? D.config.funrural, zero: true, meio: true }, { n: 'outros', rot: 'Outros descontos', tipo: 'dinheiro', val: x?.outros, meio: true }, ...pagoCampos(x, 'Já recebi')], mostrar: pagoMostrar,
       checar: v => v.funrural > 100 ? { funrural: 'A porcentagem vai até 100.' } : liquidoVenda(v) < 0 ? { outros: 'O desconto passa do valor da venda.' } : {},
-      resumo: v => linhaRes('Venda', real(Math.round(v.sacas * v.preco))) + linhaRes('Descontos', '− ' + real(descontoVenda(v))) + linhaRes('Recebe', real(liquidoVenda(v)), 'total') + (v.sacas > livre ? alerta(`Só há ${sc(Math.max(0, livre))} prontas. Confira se falta anotar um lote.`) : ''),
+      resumo: v => (cotada() ? linhaRes(`Cotação Cepea, ${data(cotada().data)}`, real(cotada().valor)) : '') + linhaRes('Venda', real(Math.round(v.sacas * v.preco))) + linhaRes('Descontos', '− ' + real(descontoVenda(v))) + linhaRes('Recebe', real(liquidoVenda(v)), 'total') + (v.sacas > livre ? alerta(`Só há ${sc(Math.max(0, livre))} prontas. Confira se falta anotar um lote.`) : ''),
       aoSalvar: v => mudar(() => salvarEm('vendas', x, v, { safra: D.safraAtiva }), `Venda de ${sc(v.sacas)} anotada`), apagar: x ? () => mudar(() => tirar('vendas', id), 'Venda apagada') : null });
   },
 
@@ -450,7 +466,7 @@ const ACOES = {
   },
   config() {
     const c = D.config;
-    abrirForm({ titulo: 'Medidas e preços', campos: [{ n: 'fazenda', rot: 'Nome da fazenda ou sítio', val: c.fazenda }, { n: 'produtor', rot: 'Nome do produtor', val: c.produtor, dica: 'Sai no recibo.' }, { n: 'medida', rot: 'Como chama a medida', tipo: 'select', val: c.medida, op: ['balaio', 'saco', 'jacá', 'alqueire', 'latão'].map(x => [x, x]), meio: true }, { n: 'litrosMedida', rot: 'Litros em cada', tipo: 'numero', val: c.litrosMedida, obrig: true, meio: true },
+    abrirForm({ titulo: 'Medidas e preços', campos: [{ n: 'fazenda', rot: 'Nome da fazenda ou sítio', val: c.fazenda }, { n: 'produtor', rot: 'Nome do produtor', val: c.produtor, dica: 'Sai no recibo.' }, { n: 'cafe', rot: 'Café da lavoura', tipo: 'select', val: cafe(), op: [['arabica', 'Arábica'], ['conilon', 'Conilon ou robusta']], dica: 'Define qual cotação aparece.' }, { n: 'medida', rot: 'Como chama a medida', tipo: 'select', val: c.medida, op: ['balaio', 'saco', 'jacá', 'alqueire', 'latão'].map(x => [x, x]), meio: true }, { n: 'litrosMedida', rot: 'Litros em cada', tipo: 'numero', val: c.litrosMedida, obrig: true, meio: true },
       { n: 'preco', rot: 'Preço de costume', tipo: 'dinheiro', val: c.preco, meio: true }, { n: 'litrosSaca', rot: 'Litros por saca pronta', tipo: 'numero', val: c.litrosSaca, obrig: true, meio: true }, { n: 'salarioMinimo', rot: 'Salário mínimo', tipo: 'dinheiro', val: c.salarioMinimo, obrig: true, meio: true, dica: 'Se o sindicato da região tiver piso maior, use o piso.' }, { n: 'funrural', rot: 'Funrural e Senar (%)', tipo: 'numero', val: c.funrural, zero: true, meio: true, dica: 'Confirme com o contador.' }],
       resumo: v => linhaRes('Mínimo garantido por dia', real(Math.round(v.salarioMinimo / 26))), aoSalvar: v => mudar(() => Object.assign(c, v), 'Ajustes salvos') });
   },
@@ -507,6 +523,8 @@ async function restaurar(arq) {
   abrirForm({ titulo: 'Restaurar esta cópia?', texto: `Ela tem ${d.pessoas.length} panhadores e ${d.panha.length} lançamentos. O que está agora no aparelho será trocado por ela.`, salvar: 'Restaurar', aoSalvar: () => { mudar(() => { D = d; ui.talhao = ''; ui.precos = {}; }, 'Cópia restaurada'); } });
 }
 
-desenhar();
+desenhar(); buscarCotacao();
+// Quem deixa o app aberto também recebe o preço novo.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#folha').open) buscarCotacao(); });
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});

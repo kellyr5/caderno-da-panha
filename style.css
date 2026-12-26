@@ -46,6 +46,12 @@ main:focus{outline:0}
 .valor-topo{font-size:2.6rem;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin-top:8px}
 .topo-frase{color:var(--sobre-folha-2);margin-top:2px}
 
+.cotacao{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:4px 16px;padding:12px 16px;background:var(--papel);border-bottom:1px solid var(--linha)}
+.preco-saca{font-size:1.6rem;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.de-onde{display:grid;margin-left:auto;justify-items:end;font-size:.88rem;color:var(--tinta-2)}
+.de-onde a{color:inherit;text-underline-offset:3px;padding:2px 0}
+.vale-hoje{flex-basis:100%;margin-top:4px}
+
 .onde{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:14px 16px;background:var(--papel);border-bottom:1px solid var(--linha)}
 .onde .preco{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;min-height:48px;background:none;border:0;border-top:1px solid var(--linha);padding:10px 0 0;text-align:left}
 .onde .preco b{font-size:1.15rem}.onde .preco span:last-child{color:var(--bom);font-weight:600;text-decoration:underline;text-underline-offset:3px}
@@ -96,7 +102,7 @@ select,input:not([type=checkbox]):not([type=file]),textarea{width:100%;min-width
 .caminho{display:grid;grid-template-columns:repeat(4,1fr);background:var(--papel);border-bottom:1px solid var(--linha)}
 .caminho li{padding:14px 6px 12px 12px;border-right:1px solid var(--linha);min-width:0}
 .caminho li:last-child{border:0;background:var(--cana);color:var(--sobre-cana)}
-.caminho b{display:block;font-size:1.5rem;line-height:1.1;letter-spacing:-.02em}
+.caminho b{display:block;font-size:clamp(1.05rem,5.6vw,1.5rem);line-height:1.1;letter-spacing:-.02em}
 .caminho span{font-size:.87rem;color:var(--tinta-2)}.caminho li:last-child span{color:inherit}
 
 .barras{background:var(--papel);border-block:1px solid var(--linha);padding:14px 16px}

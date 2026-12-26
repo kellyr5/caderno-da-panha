@@ -174,6 +174,13 @@ function resumoTalhao(D, talhao, safra = D.safraAtiva) {
   return { medidas: tot.medidas, litros, sacas: arred(sacas, 1), porHa: t?.ha ? arred(sacas / t.ha, 1) : 0, panha: tot.valor, adubo };
 }
 
+// ---------- Cotação ----------
+function cotacaoAtual(cot, cafe) {
+  const lista = Array.isArray(cot?.[cafe]) ? cot[cafe].filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x?.data) && Number.isFinite(x.valor) && x.valor > 0) : [];
+  const ult = lista.at(-1), antes = lista.at(-2);
+  return ult ? { ...ult, varia: antes ? (ult.valor / antes.valor - 1) * 100 : null } : null;
+}
+
 // ---------- Contas ----------
 // Só entra no caixa o que já foi pago ou recebido. O resto fica em "a pagar" e "a receber".
 function movimentos(D, safra = D.safraAtiva) {
@@ -237,4 +244,4 @@ function dadosExemplo(data = hoje()) {
   return D;
 }
 
-if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, movimentos, pendencias, resumoContas };
+if (typeof module !== 'undefined') module.exports = { hoje, somaDias, dadosVazios, dadosExemplo, backupValido, lerNumero, lerDinheiro, anoDaSafra, valorPanha, totalPanha, litrosDe, precoDoDia, definirPanha, somarPanha, minimoPorDia, contaDaPessoa, fazerAcerto, podeDesfazer, desfazerAcerto, quintoDiaUtil, acertoAtrasado, passaDoLimite, totalCompra, precoKg, precoNutriente, estoque, descontoVenda, liquidoVenda, resumoSacas, resumoTalhao, cotacaoAtual, movimentos, pendencias, resumoContas };
